@@ -29,3 +29,43 @@ export const NUCLEOTIDES_TO_IUPAC: Record<string, string> = ((): Record<string, 
   }
   return map;
 })();
+
+/**
+ * Tells whether two nucleotide characters are IUPAC-compatible — i.e. the base sets they stand for
+ * intersect, which is the honest test for "the same base" once ambiguity codes are in play (`R` vs
+ * `A` is a match, `R` vs `C` is not). A gap never matches anything, not even another gap, and a
+ * character outside the IUPAC alphabet only matches itself.
+ */
+export function iupacMatches(a: string, b: string): boolean {
+  if (a === '-' || b === '-') return false;
+  const upperA = a.toUpperCase();
+  const upperB = b.toUpperCase();
+  if (upperA === upperB) return true;
+  const setA = IUPAC_NUCLEOTIDES_LIST[upperA];
+  const setB = IUPAC_NUCLEOTIDES_LIST[upperB];
+  if (!setA || !setB) return false;
+  return setA.some(base => setB.includes(base));
+}
+
+/**
+ * Finds the narrowest IUPAC code covering every base in `bases`. An exact set hits the reverse table
+ * ({A,G} -> 'R'); anything else falls back to the smallest code that still covers all of them, and
+ * to 'N' when nothing narrower does (including an empty input).
+ */
+export function findMinimalIupacCode(bases: Iterable<string>): string {
+  const wanted = [...new Set([...bases].map(base => base.toUpperCase()))].sort();
+  if (wanted.length === 0) return 'N';
+
+  const exact = NUCLEOTIDES_TO_IUPAC[wanted.join('')];
+  if (exact) return exact;
+
+  let bestCode = 'N';
+  let bestSize = IUPAC_NUCLEOTIDES_LIST['N'].length + 1;
+  for (const [code, covered] of Object.entries(IUPAC_NUCLEOTIDES_LIST)) {
+    if (covered.length < bestSize && wanted.every(base => covered.includes(base))) {
+      bestCode = code;
+      bestSize = covered.length;
+    }
+  }
+  return bestCode;
+}

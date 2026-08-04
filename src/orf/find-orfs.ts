@@ -70,7 +70,15 @@ function scanStrand(
         if (startIdx !== -1) {
           const aaLength = (pos - startIdx) / 3; // codons before the stop = amino acids
           if (aaLength >= minAa) {
-            orfs.push({ seqStart: startIdx, seqEnd: pos + 3, frame, aaLength, startCodon, stopCodon: codon, hasStop: true });
+            orfs.push({
+              seqStart: startIdx,
+              seqEnd: pos + 3,
+              frame,
+              aaLength,
+              startCodon,
+              stopCodon: codon,
+              hasStop: true,
+            });
           }
         }
         startIdx = -1;
@@ -82,7 +90,15 @@ function scanStrand(
       const lastCodon = frame + Math.floor((seq.length - frame) / 3) * 3; // one past the last full codon
       const aaLength = (lastCodon - startIdx) / 3;
       if (aaLength >= minAa) {
-        orfs.push({ seqStart: startIdx, seqEnd: lastCodon, frame, aaLength, startCodon, stopCodon: '', hasStop: false });
+        orfs.push({
+          seqStart: startIdx,
+          seqEnd: lastCodon,
+          frame,
+          aaLength,
+          startCodon,
+          stopCodon: '',
+          hasStop: false,
+        });
       }
     }
   }

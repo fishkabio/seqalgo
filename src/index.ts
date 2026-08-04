@@ -2,6 +2,7 @@ export * from './alignment';
 export * from './chromatogram';
 export * from './needle';
 export * from './orf';
+export * from './pileup';
 export * from './quality';
 export * from './restriction';
 export * from './sequence';

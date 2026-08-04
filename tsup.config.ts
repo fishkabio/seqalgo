@@ -8,6 +8,7 @@ export default defineConfig({
     'alignment/index': 'src/alignment/index.ts',
     'translation/index': 'src/translation/index.ts',
     'orf/index': 'src/orf/index.ts',
+    'pileup/index': 'src/pileup/index.ts',
   },
   format: ['esm', 'cjs'],
   dts: true,

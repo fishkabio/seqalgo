@@ -1,5 +1,5 @@
-import { reverseComplement } from '../../src/sequence/sequence.utils';
 import { findOrfs } from '../../src/orf/find-orfs';
+import { reverseComplement } from '../../src/sequence/sequence.utils';
 
 describe('findOrfs', () => {
   test('finds a simple forward ORF from ATG to the stop, in genomic half-open coords', () => {
