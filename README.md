@@ -17,6 +17,12 @@ Current API:
   alignment combination, and gap-filled transforms.
 - **Chromatogram utilities**: reverse-complement traces and inject alignment
   gaps into chromatograms.
+- **Pileup**: place many reads on one short reference, stack them into columns,
+  and read verdicts off those columns (coverage, consensus with IUPAC ambiguity,
+  frequency-threshold variant calling). Reads can come from the built-in aligner
+  or already placed by a mapper — `placeFromCigar` turns SAM/BAM start
+  positions and CIGARs into the same column block, reconciling insertions across
+  reads.
 
 Planned: mutation classification, consensus calling, heteroplasmy detection.
 
