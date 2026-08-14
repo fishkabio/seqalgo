@@ -23,6 +23,11 @@ Current API:
   or already placed by a mapper — `placeFromCigar` turns SAM/BAM start
   positions and CIGARs into the same column block, reconciling insertions across
   reads.
+- **Consensus**: two callers over the same block. `buildConsensus` is the
+  frequency vote a deep pileup wants; `buildBayesianConsensus` weighs every read
+  by its own phred score with the reference as a prior, so one clean read
+  outweighs two doubtful ones — the right answer for capillary work — and
+  reports a confidence per column.
 
 Planned: mutation classification, consensus calling, heteroplasmy detection.
 

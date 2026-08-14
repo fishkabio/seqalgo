@@ -5,8 +5,7 @@ biological sequences. It is the algorithmic companion to `@fishka/seqio` (which
 handles file-format I/O): `seqio` reads/writes, `seqalgo` analyses.
 
 Pairwise alignment (Needleman-Wunsch, EMBOSS-compatible) is implemented today.
-Planned: alignment post-processing utilities, mutation classification, consensus
-calling, heteroplasmy detection.
+Planned: mutation classification, heteroplasmy detection.
 
 # Project structure
 

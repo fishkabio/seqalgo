@@ -1,4 +1,5 @@
 export * from './aligner';
+export * from './bayesian-consensus';
 export * from './cigar-placement';
 export * from './consensus';
 export * from './needle-aligner';
