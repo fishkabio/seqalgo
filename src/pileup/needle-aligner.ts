@@ -120,7 +120,7 @@ export function alignReadsToReference(
 }
 
 /** Combines accepted pairwise placements into one square block, re-attaching each read's metadata. */
-function stackPlacements(
+export function stackPlacements(
   reference: Sequence,
   placements: readonly PairwisePlacement[],
   reads: readonly ReadSequence[],

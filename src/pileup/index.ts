@@ -5,5 +5,6 @@ export * from './consensus';
 export * from './needle-aligner';
 export * from './pileup';
 export * from './placement';
+export * from './seeded-aligner';
 export * from './types';
 export * from './variants';
