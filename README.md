@@ -28,6 +28,11 @@ Current API:
   by its own phred score with the reference as a prior, so one clean read
   outweighs two doubtful ones — the right answer for capillary work — and
   reports a confidence per column.
+- **MSA row model**: `GapMap` keeps where the residues of an alignment row sit
+  among the columns — as sorted residue blocks — while the residues themselves
+  stay untouched. Column ↔ residue lookups, a visitor over the blocks of a
+  column window, and conversion from and to a gapped string
+  (`gappedRowFromString`, `gappedRowToString`).
 
 Planned: mutation classification, consensus calling, heteroplasmy detection.
 

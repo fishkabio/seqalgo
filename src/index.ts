@@ -1,5 +1,6 @@
 export * from './alignment';
 export * from './chromatogram';
+export * from './msa';
 export * from './needle';
 export * from './orf';
 export * from './pileup';
