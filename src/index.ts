@@ -8,3 +8,4 @@ export * from './quality';
 export * from './restriction';
 export * from './sequence';
 export * from './translation';
+export * from './tree';

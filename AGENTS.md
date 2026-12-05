@@ -15,6 +15,7 @@ Planned: mutation classification, heteroplasmy detection.
 ├── src/sequence/       Sequence primitives (gaps, IUPAC, reverse-complement)
 ├── src/chromatogram/   Chromatogram transforms (reverse-complement, alignment-gap injection)
 ├── src/msa/            Multiple-alignment row model (gap map over immutable residues)
+├── src/tree/           Phylogenetic tree operations (order, reroot, midpoint, prune, leaf matching)
 ├── tests/              Jest unit tests mirroring src/
 ├── dist/               Build output (ESM + CJS + d.ts), generated, gitignored
 ├── index.ts            Root re-export of src/

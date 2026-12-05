@@ -33,6 +33,14 @@ Current API:
   stay untouched. Column ↔ residue lookups, a visitor over the blocks of a
   column window, and conversion from and to a gapped string
   (`gappedRowFromString`, `gappedRowToString`).
+- **Phylogenetic trees**: operations over a tree as the tree readers of
+  `@fishka/seqio` return it. Nodes get ids that every operation keeps
+  (`numberTree`); `ladderizeTree` and `rotateTreeNode` reorder; `rerootTree`,
+  `rerootTreeAtNode` and `midpointRootTree` move the root, taking branch lengths,
+  branch comments and support values along with the branches that turn;
+  `pruneTree` cuts the tree down to chosen leaves; `matchTreeLeaves` pairs leaves
+  with alignment rows by name. Trees are immutable: an operation returns a new
+  root that shares what it did not touch.
 
 Planned: mutation classification, consensus calling, heteroplasmy detection.
 
