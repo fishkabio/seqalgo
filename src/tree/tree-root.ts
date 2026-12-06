@@ -27,6 +27,15 @@ export interface RerootOptions extends RerootLabelOptions {
 /** A number, or several joined with `/` as IQ-TREE writes two kinds of support at once. */
 const SUPPORT_LABEL = /^(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?(\/(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?)*$/;
 
+/**
+ * Tells whether a label reads as a support value: a number (`95`, `0.98`, `1e-3`), or several joined
+ * with `/` (`95.2/100`). It is how rerooting tells a support value from a name (see
+ * {@link RerootLabelOptions}); a viewer that draws the two differently should ask the same question.
+ */
+export function isSupportLabel(label: string): boolean {
+  return SUPPORT_LABEL.test(label);
+}
+
 /** What belongs to the branch above a node rather than to the node. */
 interface BranchData {
   length?: number;

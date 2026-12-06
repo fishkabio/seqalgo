@@ -37,7 +37,8 @@ Current API:
   `@fishka/seqio` return it. Nodes get ids that every operation keeps
   (`numberTree`); `ladderizeTree` and `rotateTreeNode` reorder; `rerootTree`,
   `rerootTreeAtNode` and `midpointRootTree` move the root, taking branch lengths,
-  branch comments and support values along with the branches that turn;
+  branch comments and support values along with the branches that turn
+  (`isSupportLabel` tells a support value from a name the way they do);
   `pruneTree` cuts the tree down to chosen leaves; `matchTreeLeaves` pairs leaves
   with alignment rows by name. Trees are immutable: an operation returns a new
   root that shares what it did not touch.

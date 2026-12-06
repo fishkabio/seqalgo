@@ -1,4 +1,4 @@
-import { midpointRootTree, rerootTree, rerootTreeAtNode } from '../../src/tree';
+import { isSupportLabel, midpointRootTree, rerootTree, rerootTreeAtNode } from '../../src/tree';
 import { byName, show, showIds, tree } from './tree-test-utils';
 
 /** Roots the hand-written tree on the branch above the node with the name and writes the result. */
@@ -415,5 +415,24 @@ describe('midpointRootTree', () => {
   it('moves support values as rerooting does', () => {
     // Longest path E–A = 8 + 1 + 1 = 10; the middle is 5 from E. 80 scores AB|CDE, so it ends up on (A,B).
     expect(midpoint('(A:1,B:1,((C:1,D:1)90:1,E:8)80:1)')).toBe('(E:5,((C:1,D:1)90:1,(A:1,B:1)80:1):3)');
+  });
+});
+
+describe('isSupportLabel', () => {
+  it('takes a number for a support value, however it is written', () => {
+    for (const label of ['95', '100', '0.98', '.5', '1.', '1e-3', '9.5E+1', '0']) {
+      expect(isSupportLabel(label)).toBe(true);
+    }
+  });
+
+  it('takes several numbers joined with a slash, as IQ-TREE writes two supports at once', () => {
+    expect(isSupportLabel('95.2/100')).toBe(true);
+    expect(isSupportLabel('0.9/87/1')).toBe(true);
+  });
+
+  it('takes anything else for a name', () => {
+    for (const label of ['', 'Mammalia', 'clade1', '95%', '-1', '+5', '95/', '/95', '9 5', 'NaN', '1e', '0x10']) {
+      expect(isSupportLabel(label)).toBe(false);
+    }
   });
 });
