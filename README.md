@@ -33,6 +33,10 @@ Current API:
   stay untouched. Column ↔ residue lookups, a visitor over the blocks of a
   column window, and conversion from and to a gapped string
   (`gappedRowFromString`, `gappedRowToString`).
+- **MSA column profile**: `countColumns` counts what every column of an
+  alignment holds; `summarizeColumns` reads the counts as nucleotides or as
+  protein — the consensus symbol (an ambiguity code where residues tie), the
+  rows that hold it, and an entropy-based conservation score per column.
 - **Phylogenetic trees**: operations over a tree as the tree readers of
   `@fishka/seqio` return it. Nodes get ids that every operation keeps
   (`numberTree`); `ladderizeTree` and `rotateTreeNode` reorder; `rerootTree`,
