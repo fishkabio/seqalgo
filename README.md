@@ -32,7 +32,10 @@ Current API:
   among the columns — as sorted residue blocks — while the residues themselves
   stay untouched. Column ↔ residue lookups, a visitor over the blocks of a
   column window, and conversion from and to a gapped string
-  (`gappedRowFromString`, `gappedRowToString`).
+  (`gappedRowFromString`, `gappedRowToString`). Edits that cannot touch a residue: gaps
+  put in and taken out (`insertRowGaps`, `removeRowGaps`, `removeAllRowGaps`),
+  residues moved among them (`shiftRowResidues`, `roomToShift`), columns taken out
+  (`emptyColumns`, `removeRowColumns`).
 - **MSA column profile**: `countColumns` counts what every column of an
   alignment holds; `summarizeColumns` reads the counts as nucleotides or as
   protein — the consensus symbol (an ambiguity code where residues tie), the
