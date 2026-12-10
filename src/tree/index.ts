@@ -1,3 +1,4 @@
+export * from './tree-build';
 export * from './tree-match';
 export * from './tree-order';
 export * from './tree-prune';

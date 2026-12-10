@@ -37,6 +37,11 @@ Current API:
   alignment holds; `summarizeColumns` reads the counts as nucleotides or as
   protein — the consensus symbol (an ambiguity code where residues tie), the
   rows that hold it, and an entropy-based conservation score per column.
+- **Distances and tree building**: `pairwiseDistances` measures every two rows
+  of an alignment — p-distance, Jukes–Cantor or Poisson, with pairwise deletion
+  of gaps and ambiguity codes — and refuses a pair that has no distance instead
+  of inventing one (`DistanceError`); `neighborJoining` and `upgma` build a tree
+  from a distance matrix, its leaves numbered by the rows of the matrix.
 - **Phylogenetic trees**: operations over a tree as the tree readers of
   `@fishka/seqio` return it. Nodes get ids that every operation keeps
   (`numberTree`); `ladderizeTree` and `rotateTreeNode` reorder; `rerootTree`,
