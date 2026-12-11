@@ -186,3 +186,84 @@ export function removeAllRowGaps(map: GapMap): GapMap {
   if (map.blockCount === 0 || (map.blockCount === 1 && map.blockColumn(0) === 0)) return map;
   return GapMap.fromBlocks([0], [map.start], map.end);
 }
+
+/**
+ * Keeps the residues that stand in the columns `[fromColumn, toColumn)`, where they stand, and
+ * leaves the others out of the map: the row is trimmed. The residues themselves are still the
+ * row's; the map just does not place them any more.
+ */
+export function trimRow(map: GapMap, fromColumn: number, toColumn: number): GapMap {
+  assertColumns(fromColumn, toColumn);
+  if (map.blockCount === 0 || (map.blockColumn(0) >= fromColumn && map.endColumn <= toColumn)) return map;
+  const runs: Run[] = [];
+  map.forEachBlock(fromColumn, toColumn, (column, position, length) => runs.push({ column, position, length }));
+  const trimmed = mapOfRuns(runs);
+  assertTruthy(trimmed, 'A part of a row is a row.');
+  return trimmed;
+}
+
+/**
+ * The map of the row read backwards — of its reverse complement, say: the last residue comes first.
+ * The row stays in the columns it is in, and its gaps trade places within them.
+ * @param residueCount How many residues the row has, the trimmed ones included.
+ */
+export function reverseRow(map: GapMap, residueCount: number): GapMap {
+  assertTruthy(
+    Number.isSafeInteger(residueCount) && residueCount >= map.end,
+    `The row has ${residueCount} residues, and its map places ${map.end}.`,
+  );
+  if (map.blockCount === 0) return map;
+  const mirror = map.blockColumn(0) + map.endColumn;
+  const runs = runsOf(map)
+    .reverse()
+    .map(({ column, position, length }) => ({
+      column: mirror - column - length,
+      position: residueCount - position - length,
+      length,
+    }));
+  const reversed = mapOfRuns(runs);
+  assertTruthy(reversed, 'A row read backwards is a row.');
+  return reversed;
+}
+
+/** The residues in the columns `[fromColumn, toColumn)` as a row of their own: counted from its first column and its first residue. */
+export function rowWindow(map: GapMap, fromColumn: number, toColumn: number): GapMap {
+  assertColumns(fromColumn, toColumn);
+  const first = map.positionAtOrAfter(fromColumn);
+  const runs: Run[] = [];
+  map.forEachBlock(fromColumn, toColumn, (column, position, length) =>
+    runs.push({ column: column - fromColumn, position: position - first, length }),
+  );
+  const window = mapOfRuns(runs);
+  assertTruthy(window, 'A part of a row is a row.');
+  return window;
+}
+
+/**
+ * Lays the residues of the columns `[fromColumn, toColumn)` out anew, in `width` columns: the way
+ * `inner` has them, which is a map of them alone (see {@link rowWindow}). What is to the right of
+ * the window moves by as much as it has become wider or narrower.
+ *
+ * Null when `inner` is not a map of the residues that stand there, all of them, or does not fit the
+ * width.
+ */
+export function replaceRowWindow(
+  map: GapMap,
+  fromColumn: number,
+  toColumn: number,
+  inner: GapMap,
+  width: number,
+): GapMap | null {
+  assertColumns(fromColumn, toColumn, width);
+  assertTruthy(fromColumn >= 0 && toColumn >= fromColumn, `Not a window: ${fromColumn} to ${toColumn}.`);
+  const first = map.positionAtOrAfter(fromColumn);
+  const count = map.positionAtOrAfter(toColumn) - first;
+  if (inner.start !== 0 || inner.end !== count || inner.endColumn > width) return null;
+  const grown = width - (toColumn - fromColumn);
+  const outside = cutAt(cutAt(runsOf(map), fromColumn), toColumn);
+  return mapOfRuns([
+    ...outside.filter(run => run.column < fromColumn),
+    ...runsOf(inner).map(run => ({ ...run, column: fromColumn + run.column, position: first + run.position })),
+    ...outside.filter(run => run.column >= toColumn).map(run => ({ ...run, column: run.column + grown })),
+  ]);
+}

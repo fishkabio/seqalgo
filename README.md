@@ -35,7 +35,8 @@ Current API:
   (`gappedRowFromString`, `gappedRowToString`). Edits that cannot touch a residue: gaps
   put in and taken out (`insertRowGaps`, `removeRowGaps`, `removeAllRowGaps`),
   residues moved among them (`shiftRowResidues`, `roomToShift`), columns taken out
-  (`emptyColumns`, `removeRowColumns`).
+  (`emptyColumns`, `removeRowColumns`), ends trimmed (`trimRow`), the row reversed
+  (`reverseRow`), a window laid out anew (`rowWindow`, `replaceRowWindow`).
 - **MSA column profile**: `countColumns` counts what every column of an
   alignment holds; `summarizeColumns` reads the counts as nucleotides or as
   protein — the consensus symbol (an ambiguity code where residues tie), the
