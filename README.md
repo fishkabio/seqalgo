@@ -11,7 +11,9 @@ Current API:
 - **Needleman-Wunsch global alignment** with EDNAFULL scoring and IUPAC
   ambiguity-code support. Scores match EMBOSS `needle`.
 - **Sequence utilities**: gap removal/counting and IUPAC-aware reverse
-  complement.
+  complement. Motif search: `findMotif` over nucleotides (IUPAC codes, U read as
+  T, the reverse-complement strand, up to `maxMismatches` positions off),
+  `findPeptideMotif` over protein (X for any residue).
 - **Quality trimming**: modified Mott and sliding-window trim ranges.
 - **Alignment utilities**: coordinate conversion, gap-column cleanup, pairwise
   alignment combination, and gap-filled transforms.

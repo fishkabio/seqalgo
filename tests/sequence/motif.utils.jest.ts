@@ -1,13 +1,13 @@
-import { findMotif, isIupacMotif, MotifMatch } from '../../src/sequence/motif.utils';
+import { findMotif, findPeptideMotif, isIupacMotif, MotifMatch } from '../../src/sequence/motif.utils';
 
 /** A forward-strand match, for terse expectations. */
-function fwd(start: number, end: number, count = 1): MotifMatch {
-  return { start, end, isReverseComplement: false, count };
+function fwd(start: number, end: number, count = 1, mismatches = 0): MotifMatch {
+  return { start, end, isReverseComplement: false, count, mismatches };
 }
 
 /** A reverse-complement-strand match. */
-function rev(start: number, end: number, count = 1): MotifMatch {
-  return { start, end, isReverseComplement: true, count };
+function rev(start: number, end: number, count = 1, mismatches = 0): MotifMatch {
+  return { start, end, isReverseComplement: true, count, mismatches };
 }
 
 describe('isIupacMotif', () => {
@@ -19,7 +19,9 @@ describe('isIupacMotif', () => {
 
   it('rejects an empty string and non-IUPAC characters', () => {
     expect(isIupacMotif('')).toBe(false);
-    expect(isIupacMotif('AU')).toBe(false); // U is not a DNA IUPAC code.
+    // U is read as T — an RNA motif is a motif — but a blank or another letter is no code.
+    expect(isIupacMotif('AU')).toBe(true);
+    expect(isIupacMotif('AZ')).toBe(false);
     expect(isIupacMotif('AC GT')).toBe(false);
   });
 });
@@ -103,7 +105,97 @@ describe('findMotif — edge cases', () => {
     expect(() => findMotif('ACGT', 'AXG')).toThrow('Invalid IUPAC code: X');
   });
 
+  it('throws on a letter that upper-cases to codes, as the validator rejects it', () => {
+    expect(isIupacMotif('ß')).toBe(false);
+    expect(() => findMotif('CC', 'ß')).toThrow();
+  });
+
   it('validates the query before the length short-circuit (invalid + too long still throws)', () => {
     expect(() => findMotif('AC', 'AXG')).toThrow('Invalid IUPAC code: X');
+  });
+});
+
+describe('findMotif — mismatches', () => {
+  it('finds a site that differs in as many positions as allowed, and says how many', () => {
+    // GATTC differs from GAATC in one position.
+    expect(findMotif('CCGATTCCC', 'GAATC')).toEqual([]);
+    expect(findMotif('CCGATTCCC', 'GAATC', { maxMismatches: 1 })).toEqual([fwd(2, 7, 1, 1)]);
+  });
+
+  it('counts a gap or an unknown symbol as a position that differs', () => {
+    expect(findMotif('AC-T', 'ACGT', { maxMismatches: 1 })).toEqual([fwd(0, 4, 1, 1)]);
+    expect(findMotif('AC-T', 'ACGT', { maxMismatches: 0 })).toEqual([]);
+  });
+
+  it('keeps the fewest mismatches of the hits it merges, an exact one among them', () => {
+    // ACG at 0 and at 3 exactly; CGA at 1 and GAC at 2 differ from it in all three positions.
+    expect(findMotif('ACGACG', 'ACG', { maxMismatches: 1 })).toEqual([fwd(0, 3, 1, 0), fwd(3, 6, 1, 0)]);
+    // AAA at 0 and at 1 are each one off AAT: one span of two hits, one position off at best.
+    expect(findMotif('AAAA', 'AAT', { maxMismatches: 2 })).toEqual([fwd(0, 4, 2, 1)]);
+  });
+
+  it('never lets the budget reach the length of the query: every window would be a hit', () => {
+    expect(findMotif('GGGG', 'AA', { maxMismatches: 5 })).toEqual([]);
+  });
+
+  it('takes mismatches on the reverse strand too', () => {
+    // The reverse complement of AAGT is ACTT; ACTA is one off it.
+    expect(findMotif('GACTAG', 'AAGT', { searchReverseComplement: true, maxMismatches: 1 })).toEqual([rev(1, 5, 1, 1)]);
+  });
+});
+
+describe('findMotif — RNA', () => {
+  it('reads U as T, in the sequence and in the query', () => {
+    expect(findMotif('GGAUCC', 'GATC')).toEqual([fwd(1, 5)]);
+    expect(findMotif('GGATCC', 'GAUC')).toEqual([fwd(1, 5)]);
+    expect(isIupacMotif('GAUC')).toBe(true);
+  });
+});
+
+describe('findPeptideMotif', () => {
+  it('finds a motif letter for letter, regardless of case', () => {
+    expect(findPeptideMotif('mkTAYiak', 'TAY')).toEqual([fwd(2, 5)]);
+  });
+
+  it('lets an X of the query stand for any residue, and an X of the sequence fit only an X', () => {
+    expect(findPeptideMotif('MKTAYIAK', 'TXY')).toEqual([fwd(2, 5)]);
+    expect(findPeptideMotif('MKTXYIAK', 'TAY')).toEqual([]);
+    expect(findPeptideMotif('MKTXYIAK', 'TXY')).toEqual([fwd(2, 5)]);
+  });
+
+  it('takes mismatches, and never across a gap or a stop without counting them', () => {
+    expect(findPeptideMotif('MKTAWIAK', 'TAY', { maxMismatches: 1 })).toEqual([fwd(2, 5, 1, 1)]);
+    expect(findPeptideMotif('MKT-YIAK', 'TAY', { maxMismatches: 1 })).toEqual([fwd(2, 5, 1, 1)]);
+    expect(findPeptideMotif('MKT*YIAK', 'TAY')).toEqual([]);
+  });
+
+  it('returns nothing for an empty query, or one longer than the sequence', () => {
+    expect(findPeptideMotif('MK', '')).toEqual([]);
+    expect(findPeptideMotif('MK', 'MKT')).toEqual([]);
+  });
+});
+
+describe('findMotif — RNA on both strands', () => {
+  it('complements U as T: A on the other strand is a hit of U', () => {
+    expect(findMotif('GAG', 'U', { searchReverseComplement: true })).toEqual([rev(1, 2)]);
+    // AAGU reverse-complemented is ACTT, and ACTA is one off it.
+    expect(findMotif('GACTAG', 'AAGU', { searchReverseComplement: true, maxMismatches: 1 })).toEqual([rev(1, 5, 1, 1)]);
+  });
+
+  it('reads a budget that is no number as none', () => {
+    expect(findMotif('GATTC', 'GAATC', { maxMismatches: Number.NaN })).toEqual([]);
+  });
+});
+
+describe('findMotif — the fewest mismatches of a merged span', () => {
+  it('lowers the count of a span when a later hit in it is exact', () => {
+    // CAA is one off AAA, AAA at 1 is exact: one span, no mismatch at best.
+    expect(findMotif('CAAA', 'AAA', { maxMismatches: 1 })).toEqual([fwd(0, 4, 2, 0)]);
+  });
+});
+
+describe('findPeptideMotif — characters outside ASCII', () => {
+  it('keeps the indices of the sequence: a letter that upper-cases to two does not move them', () => {
+    expect(findPeptideMotif('ßMK', 'mk')).toEqual([fwd(1, 3)]);
   });
 });
