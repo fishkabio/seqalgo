@@ -99,6 +99,101 @@ export function pairwiseDistances(
   return { size, values, compared, mismatches };
 }
 
+/**
+ * How alike two rows are, counted three ways over the columns of an alignment. Identity without
+ * gaps is `matches / compared`; with gaps, `matches / covered`: a residue against a gap counts
+ * against it there, two gaps not at all.
+ */
+export interface IdentityCounts {
+  /** Columns where both rows hold the same residue — one that votes (see `votingResidues`). */
+  readonly matches: number;
+  /** Columns where both rows hold a residue that votes: the ones a distance is measured on. */
+  readonly compared: number;
+  /** Columns where either row holds anything but a gap. */
+  readonly covered: number;
+}
+
+/** {@link IdentityCounts} of every two rows, laid out `size × size` like {@link PairwiseDistances}. */
+export interface PairwiseIdentity {
+  readonly size: number;
+  readonly matches: Uint32Array;
+  readonly compared: Uint32Array;
+  readonly covered: Uint32Array;
+}
+
+/**
+ * Counts how alike every two rows are. Unlike {@link pairwiseDistances} it has an answer for every
+ * pair: one with nothing to compare has zero `compared`, and what that means is the caller's to say.
+ * T and U are one base; case is folded.
+ */
+export function pairwiseIdentity(
+  rows: readonly GappedRow[],
+  width: number,
+  alphabet: ResidueAlphabet,
+): PairwiseIdentity {
+  assertTruthy(Number.isInteger(width) && width >= 0, `Not a number of columns: ${width}.`);
+  const size = rows.length;
+  const states = rows.map(row => identityStates(row, width, alphabet));
+  const matches = new Uint32Array(size * size);
+  const compared = new Uint32Array(size * size);
+  const covered = new Uint32Array(size * size);
+  for (let i = 0; i < size; i++) {
+    const own = countIdentity(states[i], states[i]);
+    matches[i * size + i] = own.matches;
+    compared[i * size + i] = own.compared;
+    covered[i * size + i] = own.covered;
+    for (let j = i + 1; j < size; j++) {
+      const counts = countIdentity(states[i], states[j]);
+      matches[i * size + j] = matches[j * size + i] = counts.matches;
+      compared[i * size + j] = compared[j * size + i] = counts.compared;
+      covered[i * size + j] = covered[j * size + i] = counts.covered;
+    }
+  }
+  return { size, matches, compared, covered };
+}
+
+/** Counts how alike each row is to one row, the reference. */
+export function identityTo(
+  reference: GappedRow,
+  rows: readonly GappedRow[],
+  width: number,
+  alphabet: ResidueAlphabet,
+): IdentityCounts[] {
+  assertTruthy(Number.isInteger(width) && width >= 0, `Not a number of columns: ${width}.`);
+  const own = identityStates(reference, width, alphabet);
+  return rows.map(row => countIdentity(own, identityStates(row, width, alphabet)));
+}
+
+/** Per column: the voting residue's number, {@link NO_VOTE} for a residue that does not vote, {@link GAP} for a gap. */
+const NO_VOTE = -1;
+const GAP = -2;
+
+function identityStates(row: GappedRow, width: number, alphabet: ResidueAlphabet): Int8Array {
+  const states = residueStates(row, width, alphabet);
+  // Told apart from a gap: a residue that does not vote still covers its column.
+  const shown = new Int8Array(width).fill(GAP);
+  row.gaps.forEachBlock(0, width, (column, _position, length) => shown.fill(NO_VOTE, column, column + length));
+  for (let column = 0; column < width; column++) if (states[column] >= 0) shown[column] = states[column];
+  return shown;
+}
+
+function countIdentity(a: Int8Array, b: Int8Array): IdentityCounts {
+  let matches = 0;
+  let compared = 0;
+  let covered = 0;
+  for (let column = 0; column < a.length; column++) {
+    const x = a[column];
+    const y = b[column];
+    if (x === GAP && y === GAP) continue;
+    covered++;
+    if (x >= 0 && y >= 0) {
+      compared++;
+      if (x === y) matches++;
+    }
+  }
+  return { matches, compared, covered };
+}
+
 /** The alphabet each correction is for. */
 const MODEL_ALPHABET: Record<Exclude<DistanceModel, 'p-distance'>, ResidueAlphabet> = {
   'jukes-cantor': 'nucleotide',

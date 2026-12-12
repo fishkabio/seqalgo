@@ -206,6 +206,43 @@ export function summarizeColumns(counts: ColumnCounts, alphabet: ResidueAlphabet
   return { alphabet, width, rowCount, consensus, modal, modalCount, voting, occupied, conservation };
 }
 
+/**
+ * The consensus of an alignment as a sequence — one symbol per column — at a threshold: the
+ * consensus symbol of {@link summarizeColumns} where its residues are held by at least `percent` of
+ * ALL the rows, gaps counting against it; the alphabet's unknown (`N`, `X`) where they are not, or
+ * where no row votes; and a gap (`-`) where more than half of the rows have a gap, and in every
+ * column of an alignment of no rows. A threshold of 0
+ * keeps the symbol of every column most rows reach.
+ *
+ * On a tie the symbol stands for several residues, and the rows holding any of them count: two A
+ * and two G of four rows are an `R` held by all four.
+ * @param percent An integer from 0 to 100.
+ */
+export function thresholdConsensus(summary: ColumnSummary, percent: number): string {
+  assertTruthy(Number.isInteger(percent) && percent >= 0 && percent <= 100, `Not a percentage: ${percent}.`);
+  const { width, rowCount, consensus, modal, modalCount, occupied } = summary;
+  const unknown = summary.alphabet === 'protein' ? 'X' : 'N';
+  let out = '';
+  for (let column = 0; column < width; column++) {
+    // More gaps than residues of any kind: the column is mostly not there. Of no rows, not at all.
+    if (rowCount === 0 || 2 * (rowCount - occupied[column]) > rowCount) {
+      out += '-';
+      continue;
+    }
+    const held = modalCount[column] * bitCount(modal[column]);
+    // Counted in whole rows, so that 7 of 10 is 70% exactly.
+    out +=
+      consensus[column] !== 0 && held * 100 >= percent * rowCount ? String.fromCharCode(consensus[column]) : unknown;
+  }
+  return out;
+}
+
+function bitCount(bits: number): number {
+  let count = 0;
+  for (let rest = bits; rest !== 0; rest &= rest - 1) count++;
+  return count;
+}
+
 /** Amino acid pairs that have a code of their own. */
 const AMINO_ACID_PAIRS: Record<string, string | undefined> = { DN: 'B', EQ: 'Z', IL: 'J' };
 

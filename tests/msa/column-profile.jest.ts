@@ -1,4 +1,10 @@
-import { ColumnSummary, countColumns, summarizeColumns, votingResidues } from '../../src/msa/column-profile';
+import {
+  ColumnSummary,
+  countColumns,
+  summarizeColumns,
+  thresholdConsensus,
+  votingResidues,
+} from '../../src/msa/column-profile';
 import { GapMap } from '../../src/msa/gap-map';
 import { gappedRowFromString } from '../../src/msa/gapped-row';
 
@@ -227,5 +233,54 @@ describe('summarizeColumns: edges', () => {
     expect(consensusOf(leaning)).toBe('A');
     expect(leaning.modalCount[0]).toBe(2);
     expect(leaning.conservation[0]).toBe(0);
+  });
+});
+
+describe('thresholdConsensus', () => {
+  const at = (percent: number, ...sequences: string[]): string => {
+    const width = Math.max(...sequences.map(sequence => sequence.length));
+    return thresholdConsensus(summarizeColumns(countColumns(rows(...sequences), width), 'nucleotide'), percent);
+  };
+
+  it('keeps a symbol held by the threshold of all rows, and puts N where it is not', () => {
+    // Column 0: A in all four. Column 1: A in three of four, 75%. Column 2: A, A, C, G — 50%.
+    expect(at(0, 'AAA', 'AAA', 'ACC', 'AAG')).toBe('AAA');
+    expect(at(75, 'AAA', 'AAA', 'ACC', 'AAG')).toBe('AAN');
+    expect(at(76, 'AAA', 'AAA', 'ACC', 'AAG')).toBe('ANN');
+    expect(at(100, 'AAA', 'AAA', 'ACC', 'AAG')).toBe('ANN');
+  });
+
+  it('counts gaps against the symbol, and is a gap where more than half of the rows have one', () => {
+    // Column 1: two gaps of four — not more than half — and A in the other two: 50% of all rows.
+    expect(at(50, 'AA', 'AA', 'A-', 'A-')).toBe('AA');
+    expect(at(51, 'AA', 'AA', 'A-', 'A-')).toBe('AN');
+    // Three gaps of four.
+    expect(at(0, 'AA', 'A-', 'A-', 'A-')).toBe('A-');
+    // Nothing but gaps, and a column no row reaches.
+    expect(at(0, 'A-', 'A-', 'A')).toBe('A-');
+    expect(thresholdConsensus(summarizeColumns(countColumns([], 2), 'nucleotide'), 0)).toBe('--');
+  });
+
+  it('counts every row of a tie for the symbol that stands for them', () => {
+    // Two A and two G: an R that all four rows hold.
+    expect(at(100, 'A', 'A', 'G', 'G')).toBe('R');
+  });
+
+  it('is exact at a threshold that is a whole share of the rows', () => {
+    const ten = [...'AAAAAAACCC'];
+    expect(at(70, ...ten)).toBe('A');
+    expect(at(71, ...ten)).toBe('N');
+  });
+
+  it('puts the unknown where no row votes, X of a protein', () => {
+    expect(at(0, 'N', 'N')).toBe('N');
+    const protein = summarizeColumns(countColumns(rows('MK', 'MR'), 2), 'protein');
+    expect(thresholdConsensus(protein, 100)).toBe('MX');
+  });
+
+  it('takes a whole percentage only', () => {
+    const summary = summarizeColumns(countColumns(rows('A'), 1), 'nucleotide');
+    expect(() => thresholdConsensus(summary, 50.5)).toThrow();
+    expect(() => thresholdConsensus(summary, 101)).toThrow();
   });
 });

@@ -1,4 +1,4 @@
-import { DistanceError, pairwiseDistances } from '../../src/msa/distance';
+import { DistanceError, identityTo, pairwiseDistances, pairwiseIdentity } from '../../src/msa/distance';
 import { GapMap } from '../../src/msa/gap-map';
 import { gappedRowFromString } from '../../src/msa/gapped-row';
 
@@ -102,5 +102,56 @@ describe('pairwiseDistances', () => {
     expect(() => pairwiseDistances(rows('ACGT', 'ACGA'), 4, 'nucleotide', 'poisson')).toThrow();
     // Even with nothing to measure.
     expect(() => pairwiseDistances([], 4, 'protein', 'jukes-cantor')).toThrow();
+  });
+});
+
+describe('pairwiseIdentity', () => {
+  it('counts matches, compared and covered columns of every pair', () => {
+    // a and b: columns 0 and 1 compared, 0 matches; 2 is a residue against a gap; 3 is a gap in both.
+    const result = pairwiseIdentity(rows('ACG-', 'AT--', '----'), 4, 'nucleotide');
+    expect(result.size).toBe(3);
+    const at = (i: number, j: number): number[] => {
+      const k = i * 3 + j;
+      return [result.matches[k], result.compared[k], result.covered[k]];
+    };
+    expect(at(0, 1)).toEqual([1, 2, 3]);
+    expect(at(1, 0)).toEqual([1, 2, 3]);
+    expect(at(0, 0)).toEqual([3, 3, 3]);
+    // Nothing to compare with a row of gaps — an answer all the same, not a throw.
+    expect(at(0, 2)).toEqual([0, 0, 3]);
+  });
+
+  it('covers a column with a residue that does not vote, and compares it with nothing', () => {
+    // The N is there, so the column counts against identity with gaps, but it is no base to compare.
+    const result = pairwiseIdentity(rows('AN', 'AA'), 2, 'nucleotide');
+    expect([result.matches[1], result.compared[1], result.covered[1]]).toEqual([1, 1, 2]);
+  });
+
+  it('folds case and takes T and U for one base', () => {
+    const result = pairwiseIdentity(rows('acgu', 'ACGT'), 4, 'nucleotide');
+    expect(result.matches[1]).toBe(4);
+  });
+});
+
+describe('pairwiseIdentity of proteins and of rows that end early', () => {
+  it('counts a row that ends early as gaps after its end, and compares amino acids as they are', () => {
+    // b ends after two columns: column 2 is covered by a alone, column 3 by neither.
+    const result = pairwiseIdentity(rows('MKV', 'MR'), 4, 'protein');
+    expect([result.matches[1], result.compared[1], result.covered[1]]).toEqual([1, 2, 3]);
+  });
+});
+
+describe('identityTo', () => {
+  it('counts each row against the reference as pairwiseIdentity counts the pair', () => {
+    const all = rows('ACG-', 'AT--', 'A-GT');
+    const pairs = pairwiseIdentity(all, 4, 'nucleotide');
+    const counts = identityTo(all[0], all, 4, 'nucleotide');
+    counts.forEach((count, j) => {
+      expect([count.matches, count.compared, count.covered]).toEqual([
+        pairs.matches[j],
+        pairs.compared[j],
+        pairs.covered[j],
+      ]);
+    });
   });
 });
