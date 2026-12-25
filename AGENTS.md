@@ -16,17 +16,17 @@ Planned: mutation classification, heteroplasmy detection.
 ├── src/chromatogram/   Chromatogram transforms (reverse-complement, alignment-gap injection)
 ├── src/msa/            Multiple alignment: row model (gap map over immutable residues), column profile (consensus, conservation)
 ├── src/tree/           Phylogenetic tree operations (order, reroot, midpoint, prune, leaf matching)
-├── tests/              Jest unit tests mirroring src/
+├── tests/              Vitest unit tests mirroring src/
 ├── dist/               Build output (ESM + CJS + d.ts), generated, gitignored
 ├── index.ts            Root re-export of src/
 ├── tsup.config.ts      Dual ESM + CJS build with type declarations
-└── jest.config.js
+└── vitest.config.mts
 ```
 
 # Development tips
 
 - `npm run build` — dual ESM + CJS build into `dist/`.
-- `npm run test` — full Jest suite.
+- `npm run test` — full Vitest suite.
 - `npm run lint`, `npm run format` — eslint + prettier.
 - `npm run typecheck` — `tsc --noEmit`.
 - Never commit or push code unless explicitly asked.
