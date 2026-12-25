@@ -151,7 +151,7 @@ export function createNeedleAligner(options: NeedleAlignerOptions = {}): ReadAli
   const gapAnchor = options.gapAnchor ?? '5-prime';
   return {
     id: 'needle',
-    description: `Needleman-Wunsch (EDNAFULL, gapopen=${options.gapOpen ?? 10}, gapextend=${
+    description: `Needleman-Wunsch (EDNAFULL${options.neutralN ? ', N scored 0' : ''}, gapopen=${options.gapOpen ?? 10}, gapextend=${
       options.gapExtend ?? 0.5
     }, gaps anchored ${gapAnchor}), free end gaps`,
     align: (reference, reads) => alignReadsToReference(reference, reads, options),

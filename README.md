@@ -90,6 +90,9 @@ needleAlign(ref, read, {
 });
 ```
 
+`neutralN: true` scores an `N` as 0 against anything instead of EDNAFULL's -2, for reads where an `N` means
+"not known".
+
 `gapAnchor` only affects where equally-scoring indels land inside
 homopolymer/repeat tracts:
 

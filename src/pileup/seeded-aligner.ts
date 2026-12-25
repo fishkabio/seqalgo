@@ -338,7 +338,7 @@ export function createSeededAligner(options: SeededAlignerOptions = {}): ReadAli
   const seedLength = options.seedLength ?? DEFAULT_SEED_LENGTH;
   return {
     id: 'seeded-needle',
-    description: `Needleman-Wunsch (EDNAFULL, gapopen=${options.gapOpen ?? 10}, gapextend=${
+    description: `Needleman-Wunsch (EDNAFULL${options.neutralN ? ', N scored 0' : ''}, gapopen=${options.gapOpen ?? 10}, gapextend=${
       options.gapExtend ?? 0.5
     }, gaps anchored ${gapAnchor}), free end gaps, seeded by exact ${seedLength}-mers`,
     align: (reference, reads) => alignReadsBySeeding(reference, reads, options),

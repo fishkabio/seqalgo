@@ -8,7 +8,8 @@ import { assertTruthy } from '@fishka/assertions';
  * A, T, G, C, R (A/G), Y (C/T), K (G/T), M (A/C), S (G/C), W (A/T),
  * B (C/G/T), V (A/C/G), H (A/C/T), D (A/G/T), N (any).
  *
- * Scores are always identical to EMBOSS needle. The placement of indels within
+ * Scores are those of EMBOSS needle, except that a gap may stand right against a free end gap, which
+ * EMBOSS does not try: seen only where an end aligns to nothing, such as a tail of Ns. The placement of indels within
  * homopolymer/repeat tracts (where several alignments score equally) is governed
  * by the `gapAnchor` option:
  *
@@ -21,9 +22,10 @@ import { assertTruthy } from '@fishka/assertions';
  *   reported as 309.1C, not 302.1C.
  *
  * Implementation notes: sequences are encoded to integer codes once (O(n+m)),
- * the scoring matrix is a flat Int8Array, and the DP tables are flat typed
- * arrays (Float64Array scores + Uint8Array traceback). This keeps memory at one
- * contiguous (n+1)*(m+1) block per table and avoids per-cell string/object work.
+ * the scoring matrix is a flat Int8Array, and the DP keeps three scores per cell
+ * (Gotoh): the best alignment, the best one ending in a gap of seqA, and the best
+ * one ending in a gap of seqB. Only the two latest rows of them are held; the
+ * traceback is one flat (n+1)*(m+1) Uint8Array.
  */
 
 /** Where to anchor indels within homopolymer/repeat tracts at score ties. */
@@ -33,7 +35,7 @@ export type GapAnchor = '5-prime' | '3-prime';
 export interface NeedleOptions {
   /** Gap opening penalty (EMBOSS gapopen). Default: 10. */
   gapOpen?: number;
-  /** Gap extension penalty (EMBOSS gapextend). Default: 0.5. */
+  /** Gap extension penalty (EMBOSS gapextend), not above `gapOpen`. Default: 0.5. */
   gapExtend?: number;
   /**
    * Indel placement within equally-scoring alignments. Default: '5-prime'
@@ -41,6 +43,12 @@ export interface NeedleOptions {
    * notation convention.
    */
   gapAnchor?: GapAnchor;
+  /**
+   * Score `N` against anything as 0. Default: false — EDNAFULL's -2, and -1 for N against N, as EMBOSS
+   * does. With those, 20 Ns at the end of a read cost more than one gap and the free end gap after it,
+   * so such a read comes out with gaps even against itself. Set it where an N means "not known".
+   */
+  neutralN?: boolean;
 }
 
 /** Alignment result */
@@ -104,16 +112,22 @@ const N_CODES = IUPAC_CODES.length;
  * a and b are the integer codes assigned by CHAR_TO_CODE. Built once from
  * EDNAFULL_MATRIX so the inner DP loop is a single typed-array read.
  */
-const FLAT_SCORE: Int8Array = ((): Int8Array => {
+const FLAT_SCORE = buildFlatScore(false);
+/** The same, with N scored 0 against anything. */
+const FLAT_SCORE_NEUTRAL_N = buildFlatScore(true);
+
+function buildFlatScore(neutralN: boolean): Int8Array {
   const flat = new Int8Array(N_CODES * N_CODES);
   for (let a = 0; a < N_CODES; a++) {
     const rowName = IUPAC_CODES[a] as IupacCode;
     for (let b = 0; b < N_CODES; b++) {
-      flat[a * N_CODES + b] = EDNAFULL_MATRIX[rowName][IUPAC_CODES[b] as IupacCode];
+      const colName = IUPAC_CODES[b] as IupacCode;
+      const isNeutral = neutralN && (rowName === 'N' || colName === 'N');
+      flat[a * N_CODES + b] = isNeutral ? 0 : EDNAFULL_MATRIX[rowName][colName];
     }
   }
   return flat;
-})();
+}
 
 /**
  * Maps an (uppercase) ASCII char code to its IUPAC integer code. Anything not in
@@ -181,10 +195,17 @@ function preprocessSequence(seq: string): string {
   return result;
 }
 
-/** Traceback directions (stored in a Uint8Array). 0 is the unset/origin value. */
+/** Traceback directions, the low bits of a traceback cell. 0 is the unset/origin value. */
 const DIAG = 1; // 'M' — match/mismatch
 const LEFT = 2; // 'X' — gap in seqA (insertion in seqB)
 const UP = 3; // 'Y' — gap in seqB (deletion in seqA)
+const DIR_MASK = 3;
+/**
+ * Flags of a traceback cell: the best gap ENDING here is longer than one column. Kept apart from the
+ * direction, since a gap may pass through a cell whose own best alignment ends otherwise.
+ */
+const LEFT_EXTENDS = 4;
+const UP_EXTENDS = 8;
 
 const GAP_CHAR = 45; // '-'
 
@@ -199,7 +220,13 @@ const GAP_CHAR = 45; // '-'
  * @returns Alignment result with gapped sequences
  */
 export function needleAlign(seqA: string, seqB: string, options: NeedleOptions = {}): NeedleAlignment {
-  const { gapOpen = DEFAULT_GAP_OPEN, gapExtend = DEFAULT_GAP_EXTEND, gapAnchor = DEFAULT_GAP_ANCHOR } = options;
+  const {
+    gapOpen = DEFAULT_GAP_OPEN,
+    gapExtend = DEFAULT_GAP_EXTEND,
+    gapAnchor = DEFAULT_GAP_ANCHOR,
+    neutralN = false,
+  } = options;
+  const matrix = neutralN ? FLAT_SCORE_NEUTRAL_N : FLAT_SCORE;
 
   assertTruthy(seqA && seqA.length > 0, 'Reference sequence is empty');
   assertTruthy(seqB && seqB.length > 0, 'Read sequence is empty');
@@ -214,15 +241,21 @@ export function needleAlign(seqA: string, seqB: string, options: NeedleOptions =
   const lenB = codeB.length;
   const width = lenB + 1;
 
-  // Flat DP tables. Float64Array starts zero-filled, matching the no-end-gap
-  // initialization (first row/column scores are 0).
-  const score = new Float64Array((lenA + 1) * width);
+  // First row and column score 0: end gaps are free. No penalized gap may continue one of them, so
+  // the scores of the gaps start at -Infinity.
+  let previous = new Float64Array(width);
+  let current = new Float64Array(width);
+  const upScores = new Float64Array(width).fill(-Infinity);
   const traceback = new Uint8Array((lenA + 1) * width);
 
   // First column: gaps at the beginning of seqB (UP). First row: gaps at the
   // beginning of seqA (LEFT). Origin stays NONE.
   for (let i = 1; i <= lenA; i++) traceback[i * width] = UP;
   for (let j = 1; j <= lenB; j++) traceback[j] = LEFT;
+
+  // The best end in the last column (end gaps in seqB); the corner and the last row are looked at after.
+  let columnScore = previous[lenB];
+  let columnEnd = 0;
 
   const prefer3Prime = gapAnchor === '3-prime';
 
@@ -231,12 +264,29 @@ export function needleAlign(seqA: string, seqB: string, options: NeedleOptions =
   //   5-prime → DIAG > UP > LEFT (gaps anchored to the 5' end, EMBOSS default).
   for (let i = 1; i <= lenA; i++) {
     const rowBase = i * width;
-    const prevBase = rowBase - width;
     const aCode = codeA[i - 1] * N_CODES;
+    let leftScore = -Infinity;
     for (let j = 1; j <= lenB; j++) {
-      const diagScore = score[prevBase + j - 1] + FLAT_SCORE[aCode + codeB[j - 1]];
-      const upScore = score[prevBase + j] - (traceback[prevBase + j] === UP ? gapExtend : gapOpen);
-      const leftScore = score[rowBase + j - 1] - (traceback[rowBase + j - 1] === LEFT ? gapExtend : gapOpen);
+      const diagScore = previous[j - 1] + matrix[aCode + codeB[j - 1]];
+      let flags = 0;
+
+      const upOpened = previous[j] - gapOpen;
+      const upExtended = upScores[j] - gapExtend;
+      let upScore = upOpened;
+      if (upExtended >= upOpened) {
+        upScore = upExtended;
+        flags = UP_EXTENDS;
+      }
+      upScores[j] = upScore;
+
+      const leftOpened = current[j - 1] - gapOpen;
+      const leftExtended = leftScore - gapExtend;
+      if (leftExtended >= leftOpened) {
+        leftScore = leftExtended;
+        flags |= LEFT_EXTENDS;
+      } else {
+        leftScore = leftOpened;
+      }
 
       let cellScore: number;
       let dir: number;
@@ -262,30 +312,31 @@ export function needleAlign(seqA: string, seqB: string, options: NeedleOptions =
         dir = LEFT;
       }
 
-      score[rowBase + j] = cellScore;
-      traceback[rowBase + j] = dir;
+      current[j] = cellScore;
+      traceback[rowBase + j] = dir | flags;
     }
+    if (current[lenB] > columnScore) {
+      columnScore = current[lenB];
+      columnEnd = i;
+    }
+    [previous, current] = [current, previous];
   }
 
   // Optimal end position, allowing end gaps without penalty: best of the corner,
   // the last row (end gaps in seqA) and the last column (end gaps in seqB).
-  let maxScore = score[lenA * width + lenB];
+  let maxScore = previous[lenB];
   let endI = lenA;
   let endJ = lenB;
-  const lastRow = lenA * width;
   for (let j = 0; j <= lenB; j++) {
-    if (score[lastRow + j] > maxScore) {
-      maxScore = score[lastRow + j];
-      endI = lenA;
+    if (previous[j] > maxScore) {
+      maxScore = previous[j];
       endJ = j;
     }
   }
-  for (let i = 0; i <= lenA; i++) {
-    if (score[i * width + lenB] > maxScore) {
-      maxScore = score[i * width + lenB];
-      endI = i;
-      endJ = lenB;
-    }
+  if (columnScore > maxScore) {
+    maxScore = columnScore;
+    endI = columnEnd;
+    endJ = lenB;
   }
 
   const { seqA: alignedA, seqB: alignedB } = buildAlignedSequences(
@@ -318,8 +369,12 @@ function buildAlignedSequences(
   let j = endJ;
 
   // Walk from (endI, endJ) back to the origin, recording columns in reverse.
+  // A gap being walked keeps its direction until the column that opened it.
+  let gap = 0;
   while (i > 0 || j > 0) {
-    const dir = traceback[i * width + j];
+    const cell = traceback[i * width + j];
+    const dir = gap || cell & DIR_MASK;
+    gap = (dir === UP && cell & UP_EXTENDS) || (dir === LEFT && cell & LEFT_EXTENDS) ? dir : 0;
     if (dir === DIAG && i > 0 && j > 0) {
       revA.push(seqA.charCodeAt(i - 1));
       revB.push(seqB.charCodeAt(j - 1));

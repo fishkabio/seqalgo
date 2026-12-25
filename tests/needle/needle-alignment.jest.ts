@@ -211,6 +211,70 @@ describe('needleAlign', () => {
     });
   });
 
+  describe('optimal affine gaps', () => {
+    const REFERENCE =
+      'ATGGCTAGCAAAGGAGAAGAACTTTTCACTGGAGTTGTCCCAATTCTTGTTGAATTAGATGGTGATGTTAATGGGCACAAATTTTCTGTCAGTGGAGAGG';
+
+    /** Scores an alignment as it is written: +5/-4, a gap 10 and 0.5 for each further base, end gaps free. */
+    const scoreOf = (seqA: string, seqB: string): number => {
+      const inside = (sequence: string): [number, number] => [
+        sequence.search(/[^-]/),
+        sequence.length - (/-*$/.exec(sequence)?.[0].length ?? 0),
+      ];
+      const [startA, endA] = inside(seqA);
+      const [startB, endB] = inside(seqB);
+      let score = 0;
+      for (let i = Math.max(startA, startB); i < Math.min(endA, endB); i++) {
+        if (seqA[i] === '-') score -= seqA[i - 1] === '-' ? 0.5 : 10;
+        else if (seqB[i] === '-') score -= seqB[i - 1] === '-' ? 0.5 : 10;
+        else score += seqA[i] === seqB[i] ? 5 : -4;
+      }
+      return score;
+    };
+
+    it.each(['5-prime', '3-prime'] as const)('takes a clean deletion or insertion as one gap (%s)', gapAnchor => {
+      for (const length of [1, 2, 3, 6]) {
+        for (let at = 12; at < REFERENCE.length - 12 - length; at++) {
+          const shorter = REFERENCE.slice(0, at) + REFERENCE.slice(at + length);
+          const expected = 5 * shorter.length - 10 - 0.5 * (length - 1);
+          for (const [a, b] of [
+            [REFERENCE, shorter],
+            [shorter, REFERENCE],
+          ]) {
+            const { seqA, seqB, score } = needleAlign(a, b, { gapAnchor });
+            expect(score).toBe(expected);
+            expect(scoreOf(seqA, seqB)).toBe(expected);
+          }
+        }
+      }
+    });
+
+    it.each(['5-prime', '3-prime'] as const)('leaves a stretch of N in place when N is neutral (%s)', gapAnchor => {
+      const tail = REFERENCE.slice(0, 70) + 'N'.repeat(30);
+      const middle = REFERENCE.slice(0, 30) + 'N'.repeat(40) + REFERENCE.slice(70);
+      for (const read of [tail, middle]) {
+        for (const reference of [read, REFERENCE]) {
+          const { seqA, seqB, score } = needleAlign(reference, read, { gapAnchor, neutralN: true });
+          expect([seqA, seqB]).toEqual([reference, read]);
+          expect(score).toBe(5 * read.replace(/N/g, '').length);
+        }
+      }
+    });
+
+    it('by default takes an unread end for a gap, as EMBOSS does', () => {
+      const read = REFERENCE.slice(0, 70) + 'N'.repeat(30);
+      expect(needleAlign(read, read).seqA).toContain('-');
+    });
+
+    it('scores as EMBOSS does where a gap has to pass a cell that is better as a mismatch', () => {
+      // EMBOSS 6.6.0: score 474.0, 97 identical, 3 gap columns.
+      const { seqA, seqB, score } = needleAlign(REFERENCE, REFERENCE.slice(0, 27) + REFERENCE.slice(30));
+      expect(score).toBe(474);
+      expect(seqA).toBe(REFERENCE);
+      expect(seqB.replace(/-/g, '')).toBe(REFERENCE.slice(0, 27) + REFERENCE.slice(30));
+    });
+  });
+
   describe('alignment length consistency', () => {
     it('should produce equal length alignments', () => {
       // Test cases validated against EMBOSS needle
