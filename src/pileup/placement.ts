@@ -1,6 +1,7 @@
 import { countNonGappedLength } from '../sequence';
 import { iupacMatches } from '../sequence/iupac.utils';
-import { ReadPlacementStats } from './types';
+import { stretchEnd } from './stretch';
+import { ReadPlacementStats, ReferenceFrame, RowStretch } from './types';
 
 /** An empty placement — a read that contributed no aligned column at all. */
 const EMPTY_PLACEMENT: ReadPlacementStats = {
@@ -39,28 +40,27 @@ const EMPTY_PLACEMENT: ReadPlacementStats = {
  *   compatibility, not identity-by-luck: an `N` in the read matches because the read is not claiming
  *   a different base — it is claiming nothing.)
  *
- * Both strings must be the two rows of one pairwise alignment, and therefore the same length.
+ * The read must lie within the columns the frame holds.
  */
-export function summarizePlacement(gappedReference: string, gappedRead: string): ReadPlacementStats {
-  if (gappedReference.length !== gappedRead.length) {
+export function summarizePlacement(reference: ReferenceFrame, read: RowStretch): ReadPlacementStats {
+  const readEnd = stretchEnd(read);
+  if (read.gapped === '' || reference.end === reference.start) return EMPTY_PLACEMENT;
+  if (read.start < reference.from || readEnd > reference.from + reference.gapped.length) {
     throw new Error(
-      `Aligned rows must have equal length (reference ${gappedReference.length} vs read ${gappedRead.length})`,
+      `The read lies at ${read.start}..${readEnd}, outside the reference columns ` +
+        `${reference.from}..${reference.from + reference.gapped.length}`,
     );
   }
 
-  const read = nonGapSpan(gappedRead);
-  const reference = nonGapSpan(gappedReference);
-  if (read.end === read.start || reference.end === reference.start) return EMPTY_PLACEMENT;
-
   const overlapStart = Math.max(read.start, reference.start);
-  const overlapEnd = Math.min(read.end, reference.end);
+  const overlapEnd = Math.min(readEnd, reference.end);
   if (overlapEnd <= overlapStart) {
-    return { ...EMPTY_PLACEMENT, start: read.start, end: read.end, overlapStart, overlapEnd: overlapStart };
+    return { ...EMPTY_PLACEMENT, start: read.start, end: readEnd, overlapStart, overlapEnd: overlapStart };
   }
 
   // Reference residues consumed before the window — the offset that turns a column into a 1-based
   // reference position.
-  let refPos = countNonGappedLength(gappedReference.slice(0, overlapStart));
+  let refPos = reference.residuesUpTo[overlapStart - reference.from];
   let refStart: number | null = null;
   let refEnd: number | null = null;
   let matches = 0;
@@ -69,8 +69,8 @@ export function summarizePlacement(gappedReference: string, gappedRead: string):
   let deletions = 0;
 
   for (let col = overlapStart; col < overlapEnd; col++) {
-    const refChar = gappedReference[col];
-    const readChar = gappedRead[col];
+    const refChar = reference.gapped[col - reference.from];
+    const readChar = read.gapped[col - read.start];
     const refIsBase = refChar !== '-';
     const readIsBase = readChar !== '-';
 
@@ -90,12 +90,11 @@ export function summarizePlacement(gappedReference: string, gappedRead: string):
   }
 
   const alignedColumns = matches + mismatches + insertions + deletions;
-  const referenceLength = countNonGappedLength(gappedReference);
   const refBasesInWindow = matches + mismatches + deletions;
 
   return {
     start: read.start,
-    end: read.end,
+    end: readEnd,
     overlapStart,
     overlapEnd,
     refStart,
@@ -105,21 +104,8 @@ export function summarizePlacement(gappedReference: string, gappedRead: string):
     insertions,
     deletions,
     identity: alignedColumns > 0 ? matches / alignedColumns : 0,
-    coverage: referenceLength > 0 ? refBasesInWindow / referenceLength : 0,
-    overhangStart: countNonGappedLength(gappedRead.slice(read.start, overlapStart)),
-    overhangEnd: countNonGappedLength(gappedRead.slice(overlapEnd, read.end)),
+    coverage: reference.length > 0 ? refBasesInWindow / reference.length : 0,
+    overhangStart: countNonGappedLength(read.gapped.slice(0, overlapStart - read.start)),
+    overhangEnd: countNonGappedLength(read.gapped.slice(overlapEnd - read.start)),
   };
-}
-
-/** First and last non-gap column of a row, `[start, end)`; `{0, 0}` when there is none. */
-function nonGapSpan(sequence: string): { start: number; end: number } {
-  let start = -1;
-  let end = 0;
-  for (let i = 0; i < sequence.length; i++) {
-    if (sequence[i] !== '-') {
-      if (start === -1) start = i;
-      end = i + 1;
-    }
-  }
-  return start === -1 ? { start: 0, end: 0 } : { start, end };
 }

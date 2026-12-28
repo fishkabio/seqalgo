@@ -156,7 +156,7 @@ function encodeSequence(seq: string): Int8Array {
  * - Other special chars → removed (gaps will be inserted by alignment algorithm)
  * - Lowercase → uppercase
  */
-function preprocessSequence(seq: string): string {
+export function preprocessSequence(seq: string): string {
   let result = '';
   for (const char of seq) {
     // Skip whitespace (spaces, tabs, newlines)

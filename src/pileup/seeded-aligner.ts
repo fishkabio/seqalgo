@@ -1,6 +1,7 @@
 import { getMessageFromError } from '@fishka/assertions';
 import { Sequence } from '../alignment/types';
-import { needleAlign, NeedleOptions } from '../needle';
+import { needleAlign, NeedleAlignment, NeedleOptions } from '../needle';
+import { preprocessSequence } from '../needle/needle-alignment';
 import { reverseComplement } from '../sequence';
 import {
   AcceptanceThresholds,
@@ -10,8 +11,7 @@ import {
   ReadAlignerResult,
   UnmappedRead,
 } from './aligner';
-import { alignReadToReference, PairwisePlacement, stackPlacements } from './needle-aligner';
-import { summarizePlacement } from './placement';
+import { alignReadToReference, PairwisePlacement, stackPlacements, toPlacement } from './needle-aligner';
 import { ReadSequence } from './types';
 
 /**
@@ -190,28 +190,20 @@ function hasRepeatedSeeds(index: SeedIndex, read: string, seedLength: number, mi
 }
 
 /**
- * Aligns one read inside the window its seeds point at, and expresses the result against the whole
- * reference.
+ * Aligns one read inside the window its seeds point at.
  *
  * The alignment itself is the same Needleman–Wunsch as ever, with the same scoring and the same
  * free-end-gap behaviour — it is simply given a few hundred bases of reference instead of ten
- * thousand. What comes back is padded out to full length: the reference outside the window is
- * restored, and the read is a gap there, which is exactly what the full alignment would have said
- * about a read that is not there.
+ * thousand. `toPlacement` measures it against the whole reference: a base off the edge of the window is an
+ * insertion there, unless the edge is the reference's own.
  */
 function alignInWindow(
   reference: Sequence,
   read: ReadSequence,
   window: SeedWindow,
   needleOptions: NeedleOptions,
-): { seqA: string; seqB: string; score: number } {
-  const slice = reference.sequence.slice(window.from, window.to);
-  const aligned = needleAlign(slice, read.sequence, needleOptions);
-  return {
-    seqA: reference.sequence.slice(0, window.from) + aligned.seqA + reference.sequence.slice(window.to),
-    seqB: '-'.repeat(window.from) + aligned.seqB + '-'.repeat(reference.sequence.length - window.to),
-    score: aligned.score,
-  };
+): NeedleAlignment {
+  return needleAlign(reference.sequence.slice(window.from, window.to), read.sequence, needleOptions);
 }
 
 /**
@@ -259,12 +251,14 @@ function placeRead(
       : null;
   const useReverse = reverse !== null && (forward === null || reverse.score > forward.score);
   const best = useReverse ? reverse : forward;
-  if (!best) return alignWhole();
+  const window = useReverse ? reverseWindow : forwardWindow;
+  if (!best || !window) return alignWhole();
 
   // A few seeds can match by chance, and then the read does not fit where they point: it disagrees there,
   // or hangs off the edge by most of its length. Before that costs it its place, the whole reference is
   // looked at.
-  const stats = summarizePlacement(best.seqA, best.seqB);
+  const placement = toPlacement(reference, read, best, window.from, useReverse);
+  const { stats } = placement;
   const overlap = read.sequence.length - stats.overhangStart - stats.overhangEnd;
   if (
     stats.identity < limits.minIdentity ||
@@ -274,14 +268,7 @@ function placeRead(
     return alignWhole();
   }
 
-  return {
-    reference: { name: reference.name, sequence: best.seqA },
-    read: { name: read.name, sequence: best.seqB },
-    isReverseComplement: useReverse,
-    id: read.id,
-    score: best.score,
-    stats,
-  };
+  return placement;
 }
 
 /**
@@ -291,7 +278,7 @@ function placeRead(
  * one thing, which is how much reference each read is compared against.
  */
 export function alignReadsBySeeding(
-  reference: Sequence,
+  target: Sequence,
   reads: readonly ReadSequence[],
   options: SeededAlignerOptions = {},
 ): ReadAlignerResult {
@@ -304,10 +291,10 @@ export function alignReadsBySeeding(
     ...needleOptions
   } = options;
   const limits: AcceptanceThresholds = { ...DEFAULT_ACCEPTANCE_THRESHOLDS, ...thresholds };
+  const reference = { name: target.name, sequence: preprocessSequence(target.sequence) };
   const index = buildSeedIndex(reference.sequence, seedLength);
 
   const accepted: PairwisePlacement[] = [];
-  const acceptedReads: ReadSequence[] = [];
   const unmapped: UnmappedRead[] = [];
 
   for (const read of reads) {
@@ -337,7 +324,6 @@ export function alignReadsBySeeding(
         continue;
       }
       accepted.push(placement);
-      acceptedReads.push(read);
     } catch (e) {
       unmapped.push({
         id: read.id,
@@ -350,7 +336,7 @@ export function alignReadsBySeeding(
     }
   }
 
-  return { alignment: stackPlacements(reference, accepted, acceptedReads), unmapped };
+  return { alignment: stackPlacements(reference, accepted), unmapped };
 }
 
 /**

@@ -1,10 +1,11 @@
 import { BayesianConsensusRead, buildBayesianConsensus } from '../../src/pileup/bayesian-consensus';
+import { trimStretch } from '../../src/pileup/stretch';
 
 /** A read of `sequence` whose every base carries the same phred score. */
 function read(sequence: string, quality?: number): BayesianConsensusRead {
-  if (quality === undefined) return { sequence };
+  if (quality === undefined) return trimStretch(0, sequence);
   const bases = [...sequence].filter(character => character !== '-').length;
-  return { sequence, quality: Array<number>(bases).fill(quality) };
+  return { ...trimStretch(0, sequence), quality: Array<number>(bases).fill(quality) };
 }
 
 describe('buildBayesianConsensus', () => {
@@ -84,12 +85,12 @@ describe('buildBayesianConsensus', () => {
     // Deleting a base the target has is the costlier mistake (the prior says indels are rare), so a
     // gap standing next to a Q3 base does not carry the column, while one between clean bases does.
     const solid = buildBayesianConsensus('ACGT', [
-      { sequence: 'A-GT', quality: [40, 40, 40] },
-      { sequence: 'A-GT', quality: [40, 40, 40] },
+      { ...trimStretch(0, 'A-GT'), quality: [40, 40, 40] },
+      { ...trimStretch(0, 'A-GT'), quality: [40, 40, 40] },
     ]);
     const shaky = buildBayesianConsensus('ACGT', [
-      { sequence: 'A-GT', quality: [40, 3, 40] },
-      { sequence: 'A-GT', quality: [40, 3, 40] },
+      { ...trimStretch(0, 'A-GT'), quality: [40, 3, 40] },
+      { ...trimStretch(0, 'A-GT'), quality: [40, 3, 40] },
     ]);
 
     expect(solid.sequence).toBe('A-GT');
@@ -143,12 +144,12 @@ describe('buildBayesianConsensus', () => {
     // right. Both gaps must take the weaker end (Q2), which is too weak to delete anything — an
     // indexing slip that grabbed the left neighbour instead would delete the pair confidently.
     const shaky = buildBayesianConsensus('ACGTA', [
-      { sequence: 'A--TA', quality: [40, 2, 2] },
-      { sequence: 'A--TA', quality: [40, 2, 2] },
+      { ...trimStretch(0, 'A--TA'), quality: [40, 2, 2] },
+      { ...trimStretch(0, 'A--TA'), quality: [40, 2, 2] },
     ]);
     const solid = buildBayesianConsensus('ACGTA', [
-      { sequence: 'A--TA', quality: [40, 40, 40] },
-      { sequence: 'A--TA', quality: [40, 40, 40] },
+      { ...trimStretch(0, 'A--TA'), quality: [40, 40, 40] },
+      { ...trimStretch(0, 'A--TA'), quality: [40, 40, 40] },
     ]);
 
     expect(shaky.sequence).toBe('ACGTA');

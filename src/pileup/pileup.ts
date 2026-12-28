@@ -1,28 +1,28 @@
+import { stretchEnd } from './stretch';
 import { PileupColumn, ReferenceAlignment } from './types';
 
 /**
  * Stacks a reference alignment into per-column base counts.
  *
- * The one rule that matters here is what counts as coverage. A read row is padded with '-' outside
- * its own span, and those padding gaps are NOT deletions — they are the absence of an observation. A
- * gap INSIDE the span is a deletion, a real statement by that read about that position. Conflating
- * the two inflates depth everywhere and turns every read's flanks into phantom deletions, so each
- * read contributes only to the columns between its first and last base.
+ * The one rule that matters here is what counts as coverage. A column outside the read's own stretch is
+ * NOT a deletion — it is the absence of an observation. A gap INSIDE the stretch is a deletion, a real
+ * statement by that read about that position. Conflating the two inflates depth everywhere and turns
+ * every read's flanks into phantom deletions, so each read contributes only to the columns between its
+ * first and last base.
  *
  * Counting walks each read over its own span, so it costs the bases that were read, not columns × reads.
  */
 export function buildPileup(alignment: ReferenceAlignment): PileupColumn[] {
   const referenceRow = alignment.reference.sequence;
-  const columnCount = alignment.reads.reduce((max, read) => Math.max(max, read.sequence.length), referenceRow.length);
+  const columnCount = alignment.reads.reduce((max, read) => Math.max(max, stretchEnd(read)), referenceRow.length);
 
   const columnCounts = Array.from({ length: columnCount }, (): Record<string, number> => ({}));
   const depths = new Uint32Array(columnCount);
   const gapDepths = new Uint32Array(columnCount);
-  for (const { sequence } of alignment.reads) {
-    // The read's own window, so padding gaps never reach the counts.
-    const span = nonGapSpan(sequence);
-    for (let col = span.start; col < span.end; col++) {
-      const char = sequence[col].toUpperCase();
+  for (const { start, gapped } of alignment.reads) {
+    for (let i = 0; i < gapped.length; i++) {
+      const col = start + i;
+      const char = gapped[i].toUpperCase();
       const counts = columnCounts[col];
       counts[char] = (counts[char] ?? 0) + 1;
       depths[col]++;

@@ -24,7 +24,8 @@ Current API:
   frequency-threshold variant calling). Reads can come from the built-in aligner
   or already placed by a mapper — `placeFromCigar` turns SAM/BAM start
   positions and CIGARs into the same column block, reconciling insertions across
-  reads.
+  reads. A read's row is kept on its own stretch (`start`, `gapped`), so it costs
+  its own length and not the reference's; `fullRow` writes it as wide as the block.
 - **Consensus**: two callers over the same block. `buildConsensus` is the
   frequency vote a deep pileup wants; `buildBayesianConsensus` weighs every read
   by its own phred score with the reference as a prior, so one clean read

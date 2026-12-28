@@ -1,4 +1,6 @@
 import { findMinimalIupacCode, IUPAC_NUCLEOTIDES_LIST } from '../sequence/iupac.utils';
+import { stretchEnd } from './stretch';
+import { RowStretch } from './types';
 
 /** The five things a column can be: a base, or the absence of one. */
 const BASES = ['A', 'C', 'G', 'T'] as const;
@@ -8,11 +10,9 @@ const CANDIDATES = [...BASES, GAP] as const;
 type Candidate = (typeof CANDIDATES)[number];
 
 /** One placed read, as the alignment block shows it. */
-export interface BayesianConsensusRead {
-  /** Gapped row in alignment coordinates — one character per column, like every other row. */
-  readonly sequence: string;
+export interface BayesianConsensusRead extends Readonly<RowStretch> {
   /**
-   * Phred qualities of the row's own bases: index `k` is the `k`-th non-gap of {@link sequence}.
+   * Phred qualities of the row's own bases: index `k` is the `k`-th non-gap of {@link gapped}.
    * Absent for a read that came without any (FASTA), which is scored at `defaultQuality` instead.
    */
   readonly quality?: readonly number[];
@@ -95,10 +95,9 @@ export function buildBayesianConsensus(
     ...options,
   };
 
-  const columns = Math.max(reference.length, ...reads.map(read => read.sequence.length), 0);
+  const columns = reads.reduce((max, read) => Math.max(max, stretchEnd(read)), reference.length);
   if (columns === 0) return { sequence: '', confidences: [] };
 
-  const rows = reads.map(read => prepareRow(read, defaultQuality));
   const target = spanOf(reference);
 
   const logRefBase = Math.log(1 - mutationTheta - indelTheta);
@@ -107,6 +106,26 @@ export function buildBayesianConsensus(
   const logInsertedBase = Math.log(indelTheta / 4);
   const logUniform = Math.log(1 / CANDIDATES.length);
   const iupacLogMargin = (iupacThreshold * Math.LN10) / 10;
+
+  // Read by read, each over its own stretch: asking every read about every column would cost the whole
+  // reference per read. A column still hears its reads in the order they were given.
+  const observed: (Map<Candidate, number> | undefined)[] = new Array(columns);
+  const depths = new Uint32Array(columns);
+  for (const read of reads) {
+    const row = prepareRow(read, defaultQuality);
+    const to = Math.min(row.end, target.end);
+    for (let col = Math.max(row.start, target.start); col < to; col++) {
+      const scores = (observed[col] ??= priorAt(reference[col], {
+        logRefBase,
+        logOtherBase,
+        logDeletion,
+        logInsertedBase,
+        logUniform,
+      }));
+      depths[col]++;
+      observe(scores, row, col);
+    }
+  }
 
   let sequence = '';
   const confidences: number[] = [];
@@ -122,19 +141,11 @@ export function buildBayesianConsensus(
       continue;
     }
 
-    const scores = priorAt(reference[col], { logRefBase, logOtherBase, logDeletion, logInsertedBase, logUniform });
-
-    let depth = 0;
-    for (const row of rows) {
-      if (col < row.start || col >= row.end) continue;
-      depth++;
-      observe(scores, row, col);
-    }
-
-    // `depth === 0` on its own, not only against the floor: a caller passing `minDepth: 0` is asking
+    const scores = observed[col];
+    // An unread column on its own, not only against the floor: a caller passing `minDepth: 0` is asking
     // for every covered column to be called, not for uncovered ones to be answered from the prior —
     // which would quietly write the reference where no read reached.
-    if (depth === 0 || depth < minDepth) {
+    if (!scores || depths[col] < minDepth) {
       sequence += noCoverageChar;
       confidences.push(0);
       continue;
@@ -163,43 +174,32 @@ function spanOf(sequence: string): { start: number; end: number } {
 
 /** A read with everything the column loop needs precomputed: its span, and a quality per column. */
 interface PreparedRow {
-  readonly sequence: string;
+  readonly gapped: string;
   readonly start: number;
   readonly end: number;
-  /** Phred score to use at a column — the base's own, or a gap's borrowed one. */
-  readonly qualityAt: (col: number) => number;
+  /** Phred score to use at a character of the row — the base's own, or a gap's borrowed one. */
+  readonly qualityAt: (index: number) => number;
 }
 
 function prepareRow(read: BayesianConsensusRead, defaultQuality: number): PreparedRow {
-  const { sequence, quality } = read;
-
-  // The read's own span. Outside it the row is padding: a gap there means "not sequenced", which is
-  // not evidence for a deletion and must not be counted as one.
-  let start = -1;
-  let end = 0;
-  const baseIndex = new Int32Array(sequence.length);
+  const { start, gapped, quality } = read;
+  const basesBefore = new Int32Array(gapped.length);
   let bases = 0;
-  for (let col = 0; col < sequence.length; col++) {
-    baseIndex[col] = bases;
-    if (sequence[col] !== GAP) {
-      if (start === -1) start = col;
-      end = col + 1;
-      bases++;
-    }
+  for (let i = 0; i < gapped.length; i++) {
+    basesBefore[i] = bases;
+    if (gapped[i] !== GAP) bases++;
   }
-  if (start === -1) start = 0;
-
-  const qualityOf = (index: number): number => quality?.[index] ?? defaultQuality;
+  const qualityOf = (base: number): number => quality?.[base] ?? defaultQuality;
 
   return {
-    sequence,
+    gapped,
     start,
-    end,
-    qualityAt: (col: number): number => {
-      if (sequence[col] !== GAP) return qualityOf(baseIndex[col]);
-      // A gap is only as trustworthy as the bases it sits between (both exist: the span excludes the
-      // padding at either end), so the weaker neighbour decides.
-      const right = baseIndex[col];
+    end: stretchEnd(read),
+    qualityAt: (index: number): number => {
+      if (gapped[index] !== GAP) return qualityOf(basesBefore[index]);
+      // A gap is only as trustworthy as the bases it sits between (both exist: a stretch starts and ends
+      // on a base), so the weaker neighbour decides.
+      const right = basesBefore[index];
       return Math.min(qualityOf(right - 1), qualityOf(right));
     },
   };
@@ -242,8 +242,9 @@ function priorAt(referenceChar: string | undefined, logs: PriorLogs): Map<Candid
 
 /** Folds one read's character at one column into the running log-scores. */
 function observe(scores: Map<Candidate, number>, row: PreparedRow, col: number): void {
-  const character = row.sequence[col].toUpperCase();
-  const errorProbability = Math.min(Math.pow(10, -row.qualityAt(col) / 10), MAX_ERROR_PROBABILITY);
+  const index = col - row.start;
+  const character = row.gapped[index].toUpperCase();
+  const errorProbability = Math.min(Math.pow(10, -row.qualityAt(index) / 10), MAX_ERROR_PROBABILITY);
   const logCorrect = Math.log(1 - errorProbability);
 
   if (character === GAP) {

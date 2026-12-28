@@ -1,6 +1,7 @@
 import { buildConsensus } from '../../src/pileup/consensus';
 import { alignReadsToReference } from '../../src/pileup/needle-aligner';
 import { buildPileup } from '../../src/pileup/pileup';
+import { stretchEnd } from '../../src/pileup/stretch';
 import { ReadSequence } from '../../src/pileup/types';
 import { callVariants } from '../../src/pileup/variants';
 import { removeGaps } from '../../src/sequence';
@@ -39,7 +40,7 @@ describe('align -> pileup -> variants/consensus', () => {
 
   it('keeps one column coordinate for every row', () => {
     const width = alignment.reference.sequence.length;
-    expect(alignment.reads.every(r => r.sequence.length === width)).toBe(true);
+    expect(alignment.reads.every(r => stretchEnd(r) <= width)).toBe(true);
     expect(columns.length).toBe(width);
     expect(removeGaps(alignment.reference.sequence)).toBe(REFERENCE.sequence);
   });

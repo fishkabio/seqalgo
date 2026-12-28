@@ -15,7 +15,9 @@
  */
 
 import { Sequence } from '../alignment/types';
+import { layOutColumns } from './block-columns';
 import { summarizePlacement } from './placement';
+import { frameReference, StretchBuilder } from './stretch';
 import { PlacedRead, ReadPlacementStats, ReferenceAlignment } from './types';
 
 /** One CIGAR operation, already decoded. `M`, `=` and `X` are all "consumes both", as in the spec. */
@@ -131,30 +133,12 @@ export function placeFromCigar(reference: Sequence, placements: readonly CigarPl
     for (const [anchor, length] of own) insertions.set(anchor, Math.max(insertions.get(anchor) ?? 0, length));
   }
 
-  // The column system: every reference base, plus the insertion columns that follow it. `columnOf`
-  // gives the column a reference position sits in; `insertionColumn` the first of the columns after
-  // it. Both are plain arrays — this is walked once per read.
-  const referenceLength = reference.sequence.length;
-  const columnOf = new Int32Array(referenceLength + 1);
-  const insertionAt = new Int32Array(referenceLength + 1);
-  let column = insertions.get(-1) ?? 0; // leading insertion columns, before the first base
-  const leadingInsertion = column;
-  for (let pos = 0; pos < referenceLength; pos++) {
-    columnOf[pos] = column;
-    column += 1;
-    insertionAt[pos] = column;
-    column += insertions.get(pos) ?? 0;
-  }
-  const totalColumns = column;
-
-  let gappedReference = '-'.repeat(leadingInsertion);
-  for (let pos = 0; pos < referenceLength; pos++) {
-    gappedReference += reference.sequence[pos] + '-'.repeat(insertions.get(pos) ?? 0);
-  }
+  const { gappedReference, columnOf, insertionColumn } = layOutColumns(reference.sequence, insertions);
+  const frame = frameReference(gappedReference);
 
   const stats = new Map<string, ReadPlacementStats>();
   const reads: PlacedRead[] = usable.map(placement => {
-    const row = new Array<string>(totalColumns).fill('-');
+    const row = new StretchBuilder();
     let refPos = placement.start;
     let readPos = 0;
     // Where this read's next insertion goes at a given anchor: a CIGAR may come back to the same
@@ -162,12 +146,18 @@ export function placeFromCigar(reference: Sequence, placements: readonly CigarPl
     const insertionCursor = new Map<number, number>();
     for (const { op, length } of placement.cigar) {
       if (op === 'M' || op === '=' || op === 'X') {
-        for (let i = 0; i < length; i++) {
-          const base = placement.sequence[readPos + i];
-          // SAM lets `SEQ` write '=' for "the same as the reference". Left as it stands it would be
-          // an unknown character in the column and read downstream as a difference from the very
-          // base it means to agree with.
-          row[columnOf[refPos + i]] = base === '=' ? reference.sequence[refPos + i] : base;
+        const bases = placement.sequence.slice(readPos, readPos + length);
+        // SAM lets `SEQ` write '=' for "the same as the reference". Left as it stands it would be an
+        // unknown character in the column and read downstream as a difference from the very base it
+        // means to agree with.
+        const residue = refPos;
+        const spelled = bases.replace(/=/g, (_, at: number) => reference.sequence[residue + at]);
+        // Whole runs between the insertion columns that other reads opened.
+        for (let from = 0; from < length; ) {
+          let to = from + 1;
+          while (to < length && columnOf[refPos + to] === columnOf[refPos + to - 1] + 1) to++;
+          row.add(columnOf[refPos + from], spelled.slice(from, to));
+          from = to;
         }
         refPos += length;
         readPos += length;
@@ -175,13 +165,12 @@ export function placeFromCigar(reference: Sequence, placements: readonly CigarPl
         // Into the columns opened for this anchor, left to right. A read carrying fewer bases than
         // the widest insertion here simply leaves the rest gapped.
         const anchor = refPos - 1;
-        const first = anchor < 0 ? 0 : insertionAt[anchor];
-        const at = first + (insertionCursor.get(anchor) ?? 0);
-        for (let i = 0; i < length; i++) row[at + i] = placement.sequence[readPos + i];
+        const at = insertionColumn(anchor) + (insertionCursor.get(anchor) ?? 0);
+        row.add(at, placement.sequence.slice(readPos, readPos + length));
         insertionCursor.set(anchor, (insertionCursor.get(anchor) ?? 0) + length);
         readPos += length;
       } else if (op === 'D') {
-        // Already '-' from the fill: a deletion IS the absence of a base under a reference position.
+        // Nothing to add, the next piece leaves the gap: a deletion IS the absence of a base under a reference position.
         refPos += length;
       } else if (op === 'S') {
         readPos += length;
@@ -190,17 +179,16 @@ export function placeFromCigar(reference: Sequence, placements: readonly CigarPl
       // record carrying either was refused above.
     }
 
-    const sequence = row.join('');
     const placed: PlacedRead = {
       id: placement.id,
       name: placement.name,
-      sequence,
+      ...row.build(),
       isReverseComplement: placement.isReverseComplement,
       // No score: nothing here was scored. Zero is the honest reading of "this did not come from an
       // aligner of ours", and every consumer treats the field as decoration.
       score: 0,
     };
-    stats.set(placement.id, summarizePlacement(gappedReference, sequence));
+    stats.set(placement.id, summarizePlacement(frame, placed));
     return placed;
   });
 

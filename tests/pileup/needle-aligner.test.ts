@@ -1,6 +1,7 @@
 import { alignReadsToReference, createNeedleAligner } from '../../src/pileup/needle-aligner';
 import { ReadSequence } from '../../src/pileup/types';
 import { removeGaps, reverseComplement } from '../../src/sequence';
+import { rowOf } from './rows';
 
 const REFERENCE = { name: 'target', sequence: 'ATGGCACTTAGCCGTATTCAGGACTTGCCATGAGCTTACC' };
 
@@ -16,10 +17,9 @@ describe('alignReadsToReference', () => {
     expect(unmapped).toEqual([]);
     expect(alignment.reads.length).toBe(1);
     expect(alignment.reads[0].isReverseComplement).toBe(false);
-    expect(removeGaps(alignment.reads[0].sequence)).toBe(fragment);
-    expect(alignment.reads[0].sequence.length).toBe(alignment.reference.sequence.length);
+    expect(removeGaps(alignment.reads[0].gapped)).toBe(fragment);
     // The read occupies exactly the columns it came from; everything else is free end gap.
-    expect(alignment.reads[0].sequence).toBe('-'.repeat(8) + fragment + '-'.repeat(10));
+    expect(rowOf(alignment, 0)).toBe('-'.repeat(8) + fragment + '-'.repeat(10));
   });
 
   it('flips a reverse read and stores it in reference orientation', () => {
@@ -28,7 +28,7 @@ describe('alignReadsToReference', () => {
 
     expect(unmapped).toEqual([]);
     expect(alignment.reads[0].isReverseComplement).toBe(true);
-    expect(removeGaps(alignment.reads[0].sequence)).toBe(fragment);
+    expect(removeGaps(alignment.reads[0].gapped)).toBe(fragment);
   });
 
   it('does not flip a read when both orientations score the same', () => {
@@ -45,7 +45,9 @@ describe('alignReadsToReference', () => {
     ]);
 
     const width = alignment.reference.sequence.length;
-    expect(alignment.reads.every(r => r.sequence.length === width)).toBe(true);
+    expect(rowOf(alignment, 0)).toBe(
+      '--' + REFERENCE.sequence.slice(2, 14) + '---' + REFERENCE.sequence.slice(14, 22) + '-'.repeat(18),
+    );
     // The insertion widened the block past the plain reference length.
     expect(width).toBeGreaterThan(REFERENCE.sequence.length);
     expect(removeGaps(alignment.reference.sequence)).toBe(REFERENCE.sequence);

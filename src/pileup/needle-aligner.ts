@@ -1,8 +1,8 @@
 import { assertTruthy, getMessageFromError } from '@fishka/assertions';
-import { combineAlignments } from '../alignment/combine';
-import { PairwiseAlignment, Sequence } from '../alignment/types';
+import { Sequence } from '../alignment/types';
 import { needleAlign, NeedleOptions } from '../needle';
-import { reverseComplement } from '../sequence';
+import { preprocessSequence } from '../needle/needle-alignment';
+import { countNonGappedLength, reverseComplement } from '../sequence';
 import {
   AcceptanceThresholds,
   DEFAULT_ACCEPTANCE_THRESHOLDS,
@@ -11,14 +11,30 @@ import {
   ReadAlignerResult,
   UnmappedRead,
 } from './aligner';
+import { layOutColumns } from './block-columns';
 import { summarizePlacement } from './placement';
+import { frameWindow, StretchBuilder, trimStretch } from './stretch';
 import { PlacedRead, ReadPlacementStats, ReadSequence, ReferenceAlignment } from './types';
 
-/** A single read placed on the reference, before the reads are stacked into one block. */
-export interface PairwisePlacement extends PairwiseAlignment {
+/**
+ * A single read placed on the reference, before the reads are stacked into one block: the two rows of
+ * their alignment from the first base of the read to its last.
+ */
+export interface PairwisePlacement {
+  id: string;
+  name: string;
+  /** Residues of the reference before the rows begin; everything outside them is reference alone. */
+  residuesBefore: number;
+  gappedReference: string;
+  gappedRead: string;
+  /** True when the read was reverse complemented to match the reference orientation. */
+  isReverseComplement: boolean;
   /** Alignment score of the orientation that was kept. */
   score: number;
-  /** Where it landed and how well it agrees — measured on the kept orientation. */
+  /**
+   * Where it landed and how well it agrees — measured on the kept orientation. Its columns are those of
+   * the pair: the whole reference with only this read's insertions in it.
+   */
   stats: ReadPlacementStats;
 }
 
@@ -51,13 +67,30 @@ export function alignReadToReference(
   const flipped = reverse !== undefined && reverse.score > forward.score;
   const best = flipped ? reverse : forward;
 
+  return toPlacement(reference, read, best, 0, flipped);
+}
+
+/** The outcome of aligning a read to the reference from residue `residuesBefore` on. */
+export function toPlacement(
+  reference: Sequence,
+  read: ReadSequence,
+  aligned: { seqA: string; seqB: string; score: number },
+  residuesBefore: number,
+  isReverseComplement: boolean,
+): PairwisePlacement {
+  const { start, gapped } = trimStretch(0, aligned.seqB);
+  const before = residuesBefore + countNonGappedLength(aligned.seqA.slice(0, start));
+  const gappedReference = aligned.seqA.slice(start, start + gapped.length);
+  const after = reference.sequence.length - before - countNonGappedLength(gappedReference);
   return {
-    reference: { name: reference.name, sequence: best.seqA },
-    read: { name: read.name, sequence: best.seqB },
-    isReverseComplement: flipped,
     id: read.id,
-    score: best.score,
-    stats: summarizePlacement(best.seqA, best.seqB),
+    name: read.name,
+    residuesBefore: before,
+    gappedReference,
+    gappedRead: gapped,
+    isReverseComplement,
+    score: aligned.score,
+    stats: summarizePlacement(frameWindow(gappedReference, before, after), { start: before, gapped }),
   };
 }
 
@@ -66,22 +99,23 @@ export function alignReadToReference(
  * share one column coordinate.
  *
  * Reads are aligned to the reference independently — never to each other — and the results are then
- * re-projected onto a reference carrying the union of every read's insertions, so an insertion seen
+ * laid on a reference carrying the union of every read's insertions, so an insertion seen
  * by one read opens a column for all of them. That keeps the result honest: each read's placement is
  * exactly what the pairwise aligner produced, and disagreement between reads stays visible as
  * disagreement instead of being smoothed into a multiple alignment.
  */
 export function alignReadsToReference(
-  reference: Sequence,
+  target: Sequence,
   reads: readonly ReadSequence[],
   options: NeedleAlignerOptions = {},
 ): ReadAlignerResult {
   const { tryReverseComplement = true, thresholds, ...needleOptions } = options;
+  // The columns are laid out for the reference as the aligner reads it: upper case, no gaps.
+  const reference = { name: target.name, sequence: preprocessSequence(target.sequence) };
   assertTruthy(reference.sequence.length > 0, 'Reference sequence is empty');
   const limits: AcceptanceThresholds = { ...DEFAULT_ACCEPTANCE_THRESHOLDS, ...thresholds };
 
   const accepted: PairwisePlacement[] = [];
-  const acceptedReads: ReadSequence[] = [];
   const unmapped: UnmappedRead[] = [];
 
   for (const read of reads) {
@@ -103,7 +137,6 @@ export function alignReadsToReference(
         continue;
       }
       accepted.push(placement);
-      acceptedReads.push(read);
     } catch (e) {
       unmapped.push({
         id: read.id,
@@ -116,28 +149,63 @@ export function alignReadsToReference(
     }
   }
 
-  return { alignment: stackPlacements(reference, accepted, acceptedReads), unmapped };
+  return { alignment: stackPlacements(reference, accepted), unmapped };
 }
 
-/** Combines accepted pairwise placements into one square block, re-attaching each read's metadata. */
-export function stackPlacements(
-  reference: Sequence,
-  placements: readonly PairwisePlacement[],
-  reads: readonly ReadSequence[],
-): ReferenceAlignment {
-  if (placements.length === 0) return { reference: { ...reference }, reads: [] };
+/**
+ * Lays accepted placements on one block, where every read's insertions have columns of their own.
+ *
+ * Inside the reference an insertion stands right after the residue it follows. Off the ends a read is
+ * butted against the reference: its bases before the first residue end at that residue.
+ */
+export function stackPlacements(reference: Sequence, placements: readonly PairwisePlacement[]): ReferenceAlignment {
+  const insertions = new Map<number, number>();
+  for (const placement of placements) {
+    for (const { anchor, length } of insertionsOf(placement)) {
+      insertions.set(anchor, Math.max(insertions.get(anchor) ?? 0, length));
+    }
+  }
+  const { gappedReference, columnOf, insertionColumn } = layOutColumns(reference.sequence, insertions);
+  const leading = insertions.get(-1) ?? 0;
 
-  const combined = combineAlignments([...placements]);
-  return {
-    reference: combined.reference,
-    reads: combined.reads.map<PlacedRead>((row, i) => ({
-      id: reads[i].id,
-      name: row.name,
-      sequence: row.sequence,
-      isReverseComplement: placements[i].isReverseComplement,
-      score: placements[i].score,
-    })),
-  };
+  const reads = placements.map<PlacedRead>(placement => {
+    const own = insertionsOf(placement).find(({ anchor }) => anchor === -1)?.length ?? 0;
+    const row = new StretchBuilder();
+    let residue = placement.residuesBefore;
+    let inserted = 0;
+    for (let i = 0; i < placement.gappedRead.length; i++) {
+      const isInsertion = placement.gappedReference[i] === '-';
+      const shift = residue === 0 ? leading - own : 0;
+      const column = isInsertion ? insertionColumn(residue - 1) + shift + inserted : columnOf[residue];
+      inserted = isInsertion ? inserted + 1 : 0;
+      if (!isInsertion) residue++;
+      if (placement.gappedRead[i] !== '-') row.add(column, placement.gappedRead[i]);
+    }
+    return {
+      id: placement.id,
+      name: placement.name,
+      ...row.build(),
+      isReverseComplement: placement.isReverseComplement,
+      score: placement.score,
+    };
+  });
+  return { reference: { name: reference.name, sequence: gappedReference }, reads };
+}
+
+/** The runs of bases the reference does not have, by the residue they follow; -1 is before the first. */
+function insertionsOf({ gappedReference, residuesBefore }: PairwisePlacement): { anchor: number; length: number }[] {
+  const runs: { anchor: number; length: number }[] = [];
+  let residue = residuesBefore;
+  for (let i = 0; i < gappedReference.length; i++) {
+    if (gappedReference[i] !== '-') {
+      residue++;
+      continue;
+    }
+    const from = i;
+    while (gappedReference[i + 1] === '-') i++;
+    runs.push({ anchor: residue - 1, length: i + 1 - from });
+  }
+  return runs;
 }
 
 /**

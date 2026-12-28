@@ -16,8 +16,25 @@ export interface ReadSequence extends Sequence {
   id: string;
 }
 
-/** A read placed on the reference: its gapped row in the alignment block, plus how it got there. */
-export interface PlacedRead extends ReadSequence {
+/**
+ * One row of an alignment block, kept on its own stretch: from its first base to its last. Every column
+ * outside it is padding — the row is not there — so a read costs its own length and not the reference's.
+ *
+ * `gapped` starts and ends on a base; a row without a base is `{ start: 0, gapped: '' }`. `fullRow` gives
+ * the row as wide as the block.
+ */
+export interface RowStretch {
+  /** The column of the first base. */
+  start: number;
+  /** The bases with the gaps between them, one character per column. */
+  gapped: string;
+}
+
+/** A read placed on the reference: its row in the alignment block, plus how it got there. */
+export interface PlacedRead extends RowStretch {
+  /** Stable per-read identifier, the one the read came with. */
+  id: string;
+  name: string;
   /** True when the read was reverse complemented to match the reference orientation. */
   isReverseComplement: boolean;
   /** Alignment score of the orientation that was kept (EMBOSS/EDNAFULL scale). */
@@ -25,8 +42,9 @@ export interface PlacedRead extends ReadSequence {
 }
 
 /**
- * A reference with every read placed on it: all rows are gapped and share one column coordinate, so
- * `reference.sequence[col]` and `reads[i].sequence[col]` describe the same alignment column.
+ * A reference with every read placed on it, all sharing one column coordinate: `reference.sequence[col]`
+ * and `reads[i].gapped[col - reads[i].start]` describe the same alignment column. The reference is
+ * gapped and as wide as the block.
  */
 export interface ReferenceAlignment {
   reference: Sequence;
@@ -122,4 +140,21 @@ export interface ReadPlacementStats {
   /** Read bases hanging off each end of the reference — reported, never counted as disagreement. */
   overhangStart: number;
   overhangEnd: number;
+}
+
+/**
+ * A gapped reference prepared for measuring reads against it: see `frameReference`. It may hold only a part
+ * of the reference, and the numbers are still those of the whole one.
+ */
+export interface ReferenceFrame {
+  /** The reference over the columns from {@link from} on. */
+  readonly gapped: string;
+  readonly from: number;
+  /** Residues of the reference before each column of {@link gapped}, and after its last one. */
+  readonly residuesUpTo: Int32Array;
+  /** The columns from the first residue of the reference to its last, `[start, end)`. */
+  readonly start: number;
+  readonly end: number;
+  /** Residues of the whole reference. */
+  readonly length: number;
 }

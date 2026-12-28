@@ -3,6 +3,7 @@ import { alignReadsToReference } from '../../src/pileup/needle-aligner';
 import { alignReadsBySeeding, buildSeedIndex, createSeededAligner, seedWindow } from '../../src/pileup/seeded-aligner';
 import { ReadSequence } from '../../src/pileup/types';
 import { removeGaps, reverseComplement } from '../../src/sequence';
+import { rowsOf } from './rows';
 
 vi.mock('../../src/needle', async importOriginal => {
   const original = await importOriginal<typeof import('../../src/needle')>();
@@ -48,13 +49,13 @@ const OPEN = { thresholds: { minCoverage: 0, minIdentity: 0 } };
 
 /** What the plain aligner says, as the answer the seeded one has to reproduce exactly. */
 function unseeded(reference: { name: string; sequence: string }, reads: readonly ReadSequence[]): string[] {
-  const rows = alignReadsToReference(reference, reads, OPEN).alignment.reads.map(row => row.sequence);
+  const rows = rowsOf(alignReadsToReference(reference, reads, OPEN).alignment);
   expect(rows).toHaveLength(reads.length);
   return rows;
 }
 
 function seeded(reference: { name: string; sequence: string }, reads: readonly ReadSequence[]): string[] {
-  const rows = alignReadsBySeeding(reference, reads, OPEN).alignment.reads.map(row => row.sequence);
+  const rows = rowsOf(alignReadsBySeeding(reference, reads, OPEN).alignment);
   expect(rows).toHaveLength(reads.length);
   return rows;
 }
@@ -134,7 +135,7 @@ describe('alignReadsBySeeding', () => {
     const result = alignReadsBySeeding(TARGET, reads, OPEN);
 
     expect(result.alignment.reads[0].isReverseComplement).toBe(true);
-    expect(removeGaps(result.alignment.reads[0].sequence)).toBe(fragment);
+    expect(removeGaps(result.alignment.reads[0].gapped)).toBe(fragment);
     expect(seeded(TARGET, reads)).toEqual(unseeded(TARGET, reads));
   });
 

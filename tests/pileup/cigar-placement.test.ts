@@ -1,6 +1,7 @@
 import { Sequence } from '../../src/alignment/types';
 import { CigarPlacement, parseCigar, placeFromCigar } from '../../src/pileup/cigar-placement';
 import { buildPileup } from '../../src/pileup/pileup';
+import { rowOf } from './rows';
 
 /** A 20 bp target, non-repeating, so every column is identifiable by eye in a failure message. */
 const REFERENCE: Sequence = { name: 'target', sequence: 'ACGTTGCAAGGCTTACGATC' };
@@ -50,7 +51,7 @@ describe('placeFromCigar', () => {
 
     expect(result.rejected).toEqual([]);
     expect(result.alignment.reference.sequence).toBe(REFERENCE.sequence);
-    expect(result.alignment.reads[0].sequence).toBe(REFERENCE.sequence);
+    expect(rowOf(result.alignment, 0)).toBe(REFERENCE.sequence);
     expect(result.stats.get('r1')?.identity).toBe(1);
   });
 
@@ -59,8 +60,8 @@ describe('placeFromCigar', () => {
       placement({ sequence: REFERENCE.sequence.slice(5, 12), start: 5, cigar: '7M' }),
     ]);
 
-    expect(result.alignment.reads[0].sequence).toBe('-----GCAAGGC--------');
-    expect(result.alignment.reads[0].sequence.length).toBe(REFERENCE.sequence.length);
+    expect(rowOf(result.alignment, 0)).toBe('-----GCAAGGC--------');
+    expect(rowOf(result.alignment, 0).length).toBe(REFERENCE.sequence.length);
   });
 
   it('draws a deletion as the absence it is, and keeps the columns after it aligned', () => {
@@ -68,7 +69,7 @@ describe('placeFromCigar', () => {
     const read = REFERENCE.sequence.slice(0, 5) + REFERENCE.sequence.slice(7);
     const result = placeFromCigar(REFERENCE, [placement({ sequence: read, cigar: '5M2D13M' })]);
 
-    expect(result.alignment.reads[0].sequence).toBe('ACGTT--AAGGCTTACGATC');
+    expect(rowOf(result.alignment, 0)).toBe('ACGTT--AAGGCTTACGATC');
     expect(result.stats.get('r1')?.deletions).toBe(2);
   });
 
@@ -95,7 +96,7 @@ describe('placeFromCigar', () => {
     const result = placeFromCigar(REFERENCE, [placement({ sequence: read, cigar: '5M1I15M' })]);
 
     expect(result.alignment.reference.sequence).toBe('ACGTT-GCAAGGCTTACGATC');
-    expect(result.alignment.reads[0].sequence).toBe('ACGTTTGCAAGGCTTACGATC');
+    expect(rowOf(result.alignment, 0)).toBe('ACGTTTGCAAGGCTTACGATC');
     expect(result.stats.get('r1')?.insertions).toBe(1);
   });
 
@@ -111,14 +112,14 @@ describe('placeFromCigar', () => {
     ]);
 
     expect(result.alignment.reference.sequence).toBe('ACGTT---GCAAGGCTTACGATC');
-    expect(result.alignment.reads[0].sequence).toBe('ACGTTTTTGCAAGGCTTACGATC');
-    expect(result.alignment.reads[1].sequence).toBe('ACGTTT--GCAAGGCTTACGATC');
+    expect(rowOf(result.alignment, 0)).toBe('ACGTTTTTGCAAGGCTTACGATC');
+    expect(rowOf(result.alignment, 1)).toBe('ACGTTT--GCAAGGCTTACGATC');
     // And a read with no insertion at all is gapped through the same columns.
     const plain = placeFromCigar(REFERENCE, [
       placement({ id: 'long', sequence: long, cigar: '5M3I15M' }),
       placement({ id: 'plain', sequence: REFERENCE.sequence, cigar: '20M' }),
     ]);
-    expect(plain.alignment.reads[1].sequence).toBe('ACGTT---GCAAGGCTTACGATC');
+    expect(rowOf(plain.alignment, 1)).toBe('ACGTT---GCAAGGCTTACGATC');
   });
 
   it('keeps insertions at different positions in different columns', () => {
@@ -130,8 +131,8 @@ describe('placeFromCigar', () => {
     ]);
 
     expect(result.alignment.reference.sequence).toBe('ACGTT-GCAAGGC-TTACGATC');
-    expect(result.alignment.reads[0].sequence).toBe('ACGTTAGCAAGGC-TTACGATC');
-    expect(result.alignment.reads[1].sequence).toBe('ACGTT-GCAAGGCGTTACGATC');
+    expect(rowOf(result.alignment, 0)).toBe('ACGTTAGCAAGGC-TTACGATC');
+    expect(rowOf(result.alignment, 1)).toBe('ACGTT-GCAAGGCGTTACGATC');
   });
 
   it('anchors a leading insertion before the first base instead of losing it', () => {
@@ -139,7 +140,7 @@ describe('placeFromCigar', () => {
     const result = placeFromCigar(REFERENCE, [placement({ sequence: read, cigar: '2I20M' })]);
 
     expect(result.alignment.reference.sequence).toBe('--' + REFERENCE.sequence);
-    expect(result.alignment.reads[0].sequence).toBe('AA' + REFERENCE.sequence);
+    expect(rowOf(result.alignment, 0)).toBe('AA' + REFERENCE.sequence);
   });
 
   it('drops soft-clipped bases: the mapper already decided they do not align', () => {
@@ -147,7 +148,7 @@ describe('placeFromCigar', () => {
     const read = 'GGGG' + REFERENCE.sequence.slice(0, 10);
     const result = placeFromCigar(REFERENCE, [placement({ sequence: read, cigar: '4S10M' })]);
 
-    expect(result.alignment.reads[0].sequence).toBe('ACGTTGCAAG----------');
+    expect(rowOf(result.alignment, 0)).toBe('ACGTTGCAAG----------');
     expect(result.alignment.reference.sequence).toBe(REFERENCE.sequence);
   });
 
@@ -157,7 +158,7 @@ describe('placeFromCigar', () => {
       placement({ sequence: REFERENCE.sequence.slice(0, 10), cigar: '5H10M5H' }),
     ]);
 
-    expect(result.alignment.reads[0].sequence).toBe('ACGTTGCAAG----------');
+    expect(rowOf(result.alignment, 0)).toBe('ACGTTGCAAG----------');
     expect(result.rejected).toEqual([]);
   });
 
@@ -167,7 +168,7 @@ describe('placeFromCigar', () => {
     ]);
 
     expect(result.alignment.reads[0].isReverseComplement).toBe(true);
-    expect(result.alignment.reads[0].sequence).toBe(REFERENCE.sequence);
+    expect(rowOf(result.alignment, 0)).toBe(REFERENCE.sequence);
   });
 
   it('reports a record whose CIGAR does not describe its own sequence', () => {
@@ -242,13 +243,13 @@ describe('placeFromCigar', () => {
     const insertThenDelete = REFERENCE.sequence.slice(0, 5) + 'GG' + REFERENCE.sequence.slice(7);
     const first = placeFromCigar(REFERENCE, [placement({ sequence: insertThenDelete, cigar: '5M2I2D13M' })]);
     expect(first.alignment.reference.sequence).toBe('ACGTT--GCAAGGCTTACGATC');
-    expect(first.alignment.reads[0].sequence).toBe('ACGTTGG--AAGGCTTACGATC');
+    expect(rowOf(first.alignment, 0)).toBe('ACGTTGG--AAGGCTTACGATC');
 
     // D then I: the deletion moves the reference cursor first, so the insertion anchors AFTER it.
     const deleteThenInsert = REFERENCE.sequence.slice(0, 5) + 'GG' + REFERENCE.sequence.slice(7);
     const second = placeFromCigar(REFERENCE, [placement({ sequence: deleteThenInsert, cigar: '5M2D2I13M' })]);
     expect(second.alignment.reference.sequence).toBe('ACGTTGC--AAGGCTTACGATC');
-    expect(second.alignment.reads[0].sequence).toBe('ACGTT--GGAAGGCTTACGATC');
+    expect(rowOf(second.alignment, 0)).toBe('ACGTT--GGAAGGCTTACGATC');
   });
 
   it('anchors a leading insertion to the base before it, not to the start of the reference', () => {
@@ -261,8 +262,8 @@ describe('placeFromCigar', () => {
     ]);
 
     expect(result.alignment.reference.sequence).toBe('ACGTT--GCAAGGCTTACGATC');
-    expect(result.alignment.reads[0].sequence).toBe('-----GGGCAAGGC--------');
-    expect(result.alignment.reads[1].sequence).toBe('ACGTT--GCAAGGCTTACGATC');
+    expect(rowOf(result.alignment, 0)).toBe('-----GGGCAAGGC--------');
+    expect(rowOf(result.alignment, 1)).toBe('ACGTT--GCAAGGCTTACGATC');
   });
 
   it('keeps a trailing insertion, inside the reference and past its last base', () => {
@@ -270,13 +271,13 @@ describe('placeFromCigar', () => {
     const atEnd = REFERENCE.sequence + 'TT';
     const first = placeFromCigar(REFERENCE, [placement({ sequence: inside, cigar: '10M2I' })]);
     expect(first.alignment.reference.sequence).toBe('ACGTTGCAAG--GCTTACGATC');
-    expect(first.alignment.reads[0].sequence).toBe('ACGTTGCAAGTT----------');
+    expect(rowOf(first.alignment, 0)).toBe('ACGTTGCAAGTT----------');
 
     // Past the last base the columns exist too — buildPileup marks them outside the reference, so
     // they are drawn and never called.
     const second = placeFromCigar(REFERENCE, [placement({ sequence: atEnd, cigar: '20M2I' })]);
     expect(second.alignment.reference.sequence).toBe(REFERENCE.sequence + '--');
-    expect(second.alignment.reads[0].sequence).toBe(REFERENCE.sequence + 'TT');
+    expect(rowOf(second.alignment, 0)).toBe(REFERENCE.sequence + 'TT');
     expect(buildPileup(second.alignment)[20].withinReference).toBe(false);
   });
 
@@ -286,7 +287,7 @@ describe('placeFromCigar', () => {
     const read = '=' + REFERENCE.sequence.slice(1, 10);
     const result = placeFromCigar(REFERENCE, [placement({ sequence: read, cigar: '10M' })]);
 
-    expect(result.alignment.reads[0].sequence).toBe('ACGTTGCAAG----------');
+    expect(rowOf(result.alignment, 0)).toBe('ACGTTGCAAG----------');
     expect(result.stats.get('r1')?.identity).toBe(1);
   });
 
@@ -294,7 +295,7 @@ describe('placeFromCigar', () => {
     const read = 'GGG' + REFERENCE.sequence.slice(5, 12) + 'CCC';
     const result = placeFromCigar(REFERENCE, [placement({ sequence: read, start: 5, cigar: '3S7M3S' })]);
 
-    expect(result.alignment.reads[0].sequence).toBe('-----GCAAGGC--------');
+    expect(rowOf(result.alignment, 0)).toBe('-----GCAAGGC--------');
   });
 
   it('refuses a length or a start that is not a whole number', () => {
@@ -328,7 +329,7 @@ describe('placeFromCigar', () => {
     const read = REFERENCE.sequence.slice(0, 4) + 'A' + REFERENCE.sequence.slice(5);
     const result = placeFromCigar(REFERENCE, [placement({ sequence: read, cigar: '4=1X15=' })]);
 
-    expect(result.alignment.reads[0].sequence).toBe(read);
+    expect(rowOf(result.alignment, 0)).toBe(read);
     expect(result.stats.get('r1')?.mismatches).toBe(1);
   });
 
@@ -353,7 +354,7 @@ describe('placeFromCigar', () => {
     ]);
 
     expect(result.alignment.reference.sequence).toBe('ACGTT--GCAAGGCTTACGATC');
-    expect(result.alignment.reads[0].sequence).toBe('ACGTTGTGCAAGGCTTACGATC');
+    expect(rowOf(result.alignment, 0)).toBe('ACGTTGTGCAAGGCTTACGATC');
   });
 
   it('refuses a deletion at either end of the placement, where it could not be read as one', () => {

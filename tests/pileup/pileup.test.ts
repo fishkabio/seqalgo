@@ -1,14 +1,11 @@
 import { buildPileup } from '../../src/pileup/pileup';
-import { PlacedRead, ReferenceAlignment } from '../../src/pileup/types';
-
-function placed(name: string, sequence: string): PlacedRead {
-  return { id: name, name, sequence, isReverseComplement: false, score: 0 };
-}
+import { ReferenceAlignment } from '../../src/pileup/types';
+import { placedRow } from './rows';
 
 function alignmentOf(reference: string, ...reads: string[]): ReferenceAlignment {
   return {
     reference: { name: 'ref', sequence: reference },
-    reads: reads.map((sequence, i) => placed(`read${i + 1}`, sequence)),
+    reads: reads.map((sequence, i) => placedRow(`read${i + 1}`, sequence)),
   };
 }
 
