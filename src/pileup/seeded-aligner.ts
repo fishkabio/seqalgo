@@ -178,6 +178,17 @@ function seedWindowFrom(
   return { from, to, seeds: best.count };
 }
 
+/** Whether the reference holds enough of the read's k-mers more than once — a repeat, which gets no vote. */
+function hasRepeatedSeeds(index: SeedIndex, read: string, seedLength: number, minSeeds: number): boolean {
+  const sequence = read.toUpperCase();
+  let repeated = 0;
+  for (let at = 0; at + seedLength <= sequence.length; at += SEED_STRIDE) {
+    const hits = index.get(sequence.slice(at, at + seedLength));
+    if (hits && hits.length > 1 && ++repeated >= minSeeds) return true;
+  }
+  return false;
+}
+
 /**
  * Aligns one read inside the window its seeds point at, and expresses the result against the whole
  * reference.
@@ -219,36 +230,57 @@ function placeRead(
   minSeeds: number,
   needleOptions: NeedleOptions,
   tryReverseComplement: boolean,
+  limits: AcceptanceThresholds,
 ): PairwisePlacement {
+  // Slower, and never wrong for want of a seed: a read of a repeat, or one shorter than a seed, still gets
+  // its real placement.
+  const alignWhole = (): PairwisePlacement =>
+    alignReadToReference(reference, read, { ...needleOptions, tryReverseComplement });
   const flipped = tryReverseComplement ? reverseComplement(read.sequence) : null;
   const forwardWindow = seedWindowFrom(index, reference.sequence.length, read.sequence, seedLength, pad, minSeeds);
   const reverseWindow = flipped
     ? seedWindowFrom(index, reference.sequence.length, flipped, seedLength, pad, minSeeds)
     : null;
 
-  // Nothing to go on in either orientation: the whole reference it is. Slower, and never wrong for
-  // want of a seed — a read of a repeat, or one shorter than a seed, still gets its real placement.
-  if (!forwardWindow && !reverseWindow) {
-    return alignReadToReference(reference, read, { ...needleOptions, tryReverseComplement });
+  // One orientation with seeds is the answer to "which strand": the other one is not aligned against the
+  // whole reference to disprove it. Half of all reads are on the reverse strand, and that was their price.
+  // Unless the other one is silent only because the reference repeats it: that is not a "no".
+  const isUndecided = (sequence: string | null, window: SeedWindow | null): boolean =>
+    sequence !== null && window === null && hasRepeatedSeeds(index, sequence, seedLength, minSeeds);
+  const isSeeded = forwardWindow !== null || reverseWindow !== null;
+  if (!isSeeded || isUndecided(read.sequence, forwardWindow) || isUndecided(flipped, reverseWindow)) {
+    return alignWhole();
   }
 
-  const forward = forwardWindow
-    ? alignInWindow(reference, read, forwardWindow, needleOptions)
-    : needleAlign(reference.sequence, read.sequence, needleOptions);
+  const forward = forwardWindow ? alignInWindow(reference, read, forwardWindow, needleOptions) : null;
   const reverse =
     flipped && reverseWindow
       ? alignInWindow(reference, { ...read, sequence: flipped }, reverseWindow, needleOptions)
       : null;
+  const useReverse = reverse !== null && (forward === null || reverse.score > forward.score);
+  const best = useReverse ? reverse : forward;
+  if (!best) return alignWhole();
 
-  const useReverse = reverse !== null && reverse.score > forward.score;
-  const best = useReverse && reverse ? reverse : forward;
+  // A few seeds can match by chance, and then the read does not fit where they point: it disagrees there,
+  // or hangs off the edge by most of its length. Before that costs it its place, the whole reference is
+  // looked at.
+  const stats = summarizePlacement(best.seqA, best.seqB);
+  const overlap = read.sequence.length - stats.overhangStart - stats.overhangEnd;
+  if (
+    stats.identity < limits.minIdentity ||
+    stats.coverage < limits.minCoverage ||
+    overlap * 2 < Math.min(read.sequence.length, reference.sequence.length)
+  ) {
+    return alignWhole();
+  }
+
   return {
     reference: { name: reference.name, sequence: best.seqA },
     read: { name: read.name, sequence: best.seqB },
     isReverseComplement: useReverse,
     id: read.id,
     score: best.score,
-    stats: summarizePlacement(best.seqA, best.seqB),
+    stats,
   };
 }
 
@@ -293,6 +325,7 @@ export function alignReadsBySeeding(
         minSeeds,
         needleOptions,
         tryReverseComplement,
+        limits,
       );
       const { coverage, identity } = placement.stats;
       if (coverage < limits.minCoverage) {

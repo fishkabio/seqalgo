@@ -9,15 +9,26 @@ import { PileupColumn, ReferenceAlignment } from './types';
  * the two inflates depth everywhere and turns every read's flanks into phantom deletions, so each
  * read contributes only to the columns between its first and last base.
  *
- * Cost is O(columns × reads): honest for a short target and Sanger-scale read counts, which is the
- * envelope this pipeline is built for.
+ * Counting walks each read over its own span, so it costs the bases that were read, not columns × reads.
  */
 export function buildPileup(alignment: ReferenceAlignment): PileupColumn[] {
   const referenceRow = alignment.reference.sequence;
   const columnCount = alignment.reads.reduce((max, read) => Math.max(max, read.sequence.length), referenceRow.length);
 
-  // Each read's own window, so padding gaps never reach the counts.
-  const spans = alignment.reads.map(read => nonGapSpan(read.sequence));
+  const columnCounts = Array.from({ length: columnCount }, (): Record<string, number> => ({}));
+  const depths = new Uint32Array(columnCount);
+  const gapDepths = new Uint32Array(columnCount);
+  for (const { sequence } of alignment.reads) {
+    // The read's own window, so padding gaps never reach the counts.
+    const span = nonGapSpan(sequence);
+    for (let col = span.start; col < span.end; col++) {
+      const char = sequence[col].toUpperCase();
+      const counts = columnCounts[col];
+      counts[char] = (counts[char] ?? 0) + 1;
+      depths[col]++;
+      if (char === '-') gapDepths[col]++;
+    }
+  }
 
   // The reference's bounding interval, first base to last. Columns outside it exist only because a
   // read ran past an end of the target, and nothing there can be judged against a reference that
@@ -33,26 +44,14 @@ export function buildPileup(alignment: ReferenceAlignment): PileupColumn[] {
     const refIsBase = refBase !== '-';
     if (refIsBase) refPos++;
 
-    const counts: Record<string, number> = {};
-    let depth = 0;
-    let gaps = 0;
-
-    for (let r = 0; r < alignment.reads.length; r++) {
-      if (col < spans[r].start || col >= spans[r].end) continue;
-      depth++;
-      const char = (alignment.reads[r].sequence[col] ?? '-').toUpperCase();
-      counts[char] = (counts[char] ?? 0) + 1;
-      if (char === '-') gaps++;
-    }
-
     columns.push({
       col,
       refBase: refIsBase ? refBase.toUpperCase() : '-',
       refPos: refIsBase ? refPos : null,
       withinReference: col >= referenceSpan.start && col < referenceSpan.end,
-      counts,
-      depth,
-      baseDepth: depth - gaps,
+      counts: columnCounts[col],
+      depth: depths[col],
+      baseDepth: depths[col] - gapDepths[col],
     });
   }
 

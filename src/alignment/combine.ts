@@ -173,37 +173,38 @@ function buildConsensusReference(referenceSequences: string[]): string {
  * @returns The new gapped read sequence, aligned to the consensus.
  */
 function alignReadToConsensus(readSequence: string, referenceSequence: string, consensusSequence: string): string {
-  let newRead = '';
-  let originalReferencePointer = 0;
-  let originalReadPointer = 0;
-
-  for (let consensusPointer = 0; consensusPointer < consensusSequence.length; consensusPointer++) {
-    // If we have exhausted the original alignment, pad with gaps.
-    if (originalReferencePointer >= referenceSequence.length) {
-      newRead += '-';
-      continue;
+  // Copied run by run, not letter by letter: a string grown one character at a time costs about thirty
+  // bytes per character until it is flattened, and a row here is as long as the whole reference.
+  const parts: string[] = [];
+  const columnCount = consensusSequence.length;
+  const originalLength = referenceSequence.length;
+  let original = 0;
+  let column = 0;
+  while (column < columnCount && original < originalLength) {
+    const runStart = original;
+    while (
+      column < columnCount &&
+      original < originalLength &&
+      consensusSequence[column] === referenceSequence[original]
+    ) {
+      column++;
+      original++;
     }
-
-    const consensusChar = consensusSequence[consensusPointer];
-    const refChar = referenceSequence[originalReferencePointer];
-
-    if (consensusChar === refChar) {
-      // Same character: copy the corresponding character from the original read.
-      newRead += readSequence[originalReadPointer];
-      originalReferencePointer++;
-      originalReadPointer++;
-    } else if (refChar === '-') {
-      // Original reference has a gap (read insertion): preserve it, re-evaluate this consensus column.
-      newRead += readSequence[originalReadPointer];
-      originalReferencePointer++;
-      originalReadPointer++;
-      consensusPointer--;
+    if (original > runStart) {
+      parts.push(readSequence.slice(runStart, original));
+    } else if (referenceSequence[original] === '-') {
+      // Original reference has a gap (read insertion) the consensus has no column for: keep the letter.
+      parts.push(readSequence[original]);
+      original++;
     } else {
       // Consensus has a gap but the original reference has a base: introduce a gap in the read.
-      newRead += '-';
+      parts.push('-');
+      column++;
     }
   }
-  return newRead;
+  // The original alignment is exhausted: pad with gaps.
+  parts.push('-'.repeat(columnCount - column));
+  return parts.join('');
 }
 
 /**

@@ -1,7 +1,13 @@
+import { needleAlign } from '../../src/needle';
 import { alignReadsToReference } from '../../src/pileup/needle-aligner';
 import { alignReadsBySeeding, buildSeedIndex, createSeededAligner, seedWindow } from '../../src/pileup/seeded-aligner';
 import { ReadSequence } from '../../src/pileup/types';
 import { removeGaps, reverseComplement } from '../../src/sequence';
+
+vi.mock('../../src/needle', async importOriginal => {
+  const original = await importOriginal<typeof import('../../src/needle')>();
+  return { ...original, needleAlign: vi.fn(original.needleAlign) };
+});
 
 /**
  * A deterministic sequence: the same target every run, and no accidental repeats to trip the seeds.
@@ -130,6 +136,82 @@ describe('alignReadsBySeeding', () => {
     expect(result.alignment.reads[0].isReverseComplement).toBe(true);
     expect(removeGaps(result.alignment.reads[0].sequence)).toBe(fragment);
     expect(seeded(TARGET, reads)).toEqual(unseeded(TARGET, reads));
+  });
+
+  it('looks at no more of the target for a reverse read than for a forward one', () => {
+    const fragment = TARGET.sequence.slice(800, 950);
+    const longestReference = (sequence: string): number => {
+      vi.mocked(needleAlign).mockClear();
+      alignReadsBySeeding(TARGET, [read('r', sequence)], OPEN);
+      return Math.max(...vi.mocked(needleAlign).mock.calls.map(([reference]) => reference.length));
+    };
+
+    // The read and 64 bases of slack at each end.
+    expect(longestReference(fragment)).toBe(278);
+    expect(longestReference(reverseComplement(fragment))).toBe(278);
+  });
+
+  it('does not lose a read to seeds that match the other strand by chance', () => {
+    // A substitution every 11 bases leaves the read no 12-mer of its own; the 14 bases planted in the
+    // target match its reverse complement, so the only seeds it has point at the wrong place.
+    const source = synthetic(150, 21);
+    const other: Record<string, string> = { A: 'C', C: 'A', G: 'T', T: 'G' };
+    const noisy = [...source].map((base, i) => (i % 11 === 5 ? other[base] : base)).join('');
+    const decoy = reverseComplement(noisy).slice(60, 74);
+    const target = {
+      name: 't',
+      sequence: synthetic(500, 31) + source + synthetic(500, 32) + decoy + synthetic(300, 33),
+    };
+    const reads = [noisy, reverseComplement(noisy)].map((sequence, i) => read(`r${i}`, sequence));
+
+    expect(seedWindow(target.sequence, noisy)).toBeNull();
+    expect(seedWindow(target.sequence, reverseComplement(noisy))).not.toBeNull();
+    const thresholds = { minCoverage: 0 };
+    const result = alignReadsBySeeding(target, reads, { thresholds });
+    expect(result.alignment).toEqual(alignReadsToReference(target, reads, { thresholds }).alignment);
+    expect(result.alignment.reads.map(row => row.isReverseComplement)).toEqual([false, true]);
+  });
+
+  it('does not take the other strand because the target repeats the right one', () => {
+    // Two nearly identical forward copies silence the forward seeds; the third copy, reversed and one
+    // base off, has seeds of its own and fits at 99%. The exact forward copy is still the answer.
+    const fragment = synthetic(150, 21);
+    const swap = (sequence: string, at: number): string =>
+      `${sequence.slice(0, at)}${sequence[at] === 'A' ? 'C' : 'A'}${sequence.slice(at + 1)}`;
+    const target = {
+      name: 't',
+      sequence:
+        synthetic(200, 31) +
+        fragment +
+        synthetic(200, 32) +
+        swap(fragment, 0) +
+        synthetic(200, 33) +
+        swap(reverseComplement(fragment), 75) +
+        synthetic(200, 34),
+    };
+    const reads = [read('r', fragment)];
+
+    expect(seedWindow(target.sequence, fragment)).toBeNull();
+    expect(seedWindow(target.sequence, reverseComplement(fragment))).not.toBeNull();
+    const { alignment } = alignReadsBySeeding(target, reads, OPEN);
+    expect(alignment).toEqual(alignReadsToReference(target, reads, OPEN).alignment);
+    expect(alignment.reads[0].isReverseComplement).toBe(false);
+  });
+
+  it('does not hang a read off the edge by seeds while its place is elsewhere', () => {
+    const source = synthetic(150, 21);
+    const other: Record<string, string> = { A: 'C', C: 'A', G: 'T', T: 'G' };
+    const noisy = [...source].map((base, i) => (i % 11 === 5 ? other[base] : base)).join('');
+    const target = {
+      name: 't',
+      sequence: synthetic(500, 31) + source + synthetic(500, 32) + reverseComplement(noisy).slice(0, 20),
+    };
+    const reads = [read('r', noisy)];
+    const thresholds = { minCoverage: 0 };
+
+    const { alignment } = alignReadsBySeeding(target, reads, { thresholds });
+    expect(alignment).toEqual(alignReadsToReference(target, reads, { thresholds }).alignment);
+    expect(alignment.reads[0].isReverseComplement).toBe(false);
   });
 
   it('places a read that hangs off the end of the target', () => {
