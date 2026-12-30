@@ -37,3 +37,17 @@ export interface SlidingWindowTrimOptions {
    */
   minLength?: number;
 }
+
+/** What {@link summarizeQuality} tells about the qualities of a read. */
+export interface QualitySummary {
+  /** How many bases have a quality. */
+  readonly count: number;
+  readonly mean: number;
+  readonly median: number;
+  /** Bases of quality 20 and up: an error in a hundred or fewer. */
+  readonly q20: number;
+  /** Bases of quality 30 and up: an error in a thousand or fewer. */
+  readonly q30: number;
+  /** The longest unbroken run of bases of quality 20 and up. */
+  readonly longestQ20Run: number;
+}

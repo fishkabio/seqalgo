@@ -1,4 +1,4 @@
-import { MottTrimOptions, SlidingWindowTrimOptions, TrimRange } from './types';
+import { MottTrimOptions, QualitySummary, SlidingWindowTrimOptions, TrimRange } from './types';
 
 /** Kept-region default cutoff / threshold in Phred quality units (≈ error rate 0.01). */
 const DEFAULT_QUALITY = 20;
@@ -120,4 +120,34 @@ export function slidingWindowTrim(qualities: number[], options?: SlidingWindowTr
     return EMPTY_RANGE;
   }
   return { start, end };
+}
+
+/**
+ * Sums up the Phred qualities of a read; null when there are none. The mean is that of the scores, as chromatogram
+ * viewers show it, and not of the error probabilities behind them, which would be lower.
+ */
+export function summarizeQuality(qualities: ArrayLike<number>): QualitySummary | null {
+  const count = qualities.length;
+  if (count === 0) return null;
+  let sum = 0;
+  let q20 = 0;
+  let q30 = 0;
+  let run = 0;
+  let longestQ20Run = 0;
+  for (let i = 0; i < count; i++) {
+    const quality = qualities[i];
+    sum += quality;
+    if (quality >= 30) q30++;
+    if (quality >= 20) {
+      q20++;
+      run++;
+      longestQ20Run = Math.max(longestQ20Run, run);
+    } else {
+      run = 0;
+    }
+  }
+  const sorted = Array.from(qualities).sort((a, b) => a - b);
+  const middle = count >> 1;
+  const median = count % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+  return { count, mean: sum / count, median, q20, q30, longestQ20Run };
 }

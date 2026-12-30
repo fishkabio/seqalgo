@@ -1,4 +1,4 @@
-import { mottTrim, phredToErrorProbability, slidingWindowTrim } from '../../src/quality';
+import { mottTrim, phredToErrorProbability, slidingWindowTrim, summarizeQuality } from '../../src/quality';
 
 /** A run of `n` bases all at quality `q`. */
 function run(q: number, n: number): number[] {
@@ -115,5 +115,27 @@ describe('slidingWindowTrim', () => {
     const copy = [...qualities];
     slidingWindowTrim(qualities, { windowSize: 4 });
     expect(qualities).toEqual(copy);
+  });
+});
+
+describe('summarizeQuality', () => {
+  it('counts what a read is judged by', () => {
+    expect(summarizeQuality([10, 20, 30, 40, 19, 20])).toEqual({
+      count: 6,
+      mean: 139 / 6,
+      median: 20,
+      q20: 4,
+      q30: 2,
+      longestQ20Run: 3,
+    });
+  });
+
+  it('takes the middle of an odd number, and half way between two of an even one', () => {
+    expect(summarizeQuality(new Uint8Array([9, 100, 10]))?.median).toBe(10);
+    expect(summarizeQuality([1, 2])?.median).toBe(1.5);
+  });
+
+  it('is null without qualities', () => {
+    expect(summarizeQuality([])).toBeNull();
   });
 });

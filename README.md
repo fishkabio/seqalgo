@@ -13,8 +13,11 @@ Current API:
 - **Sequence utilities**: gap removal/counting and IUPAC-aware reverse
   complement. Motif search: `findMotif` over nucleotides (IUPAC codes, U read as
   T, the reverse-complement strand, up to `maxMismatches` positions off),
-  `findPeptideMotif` over protein (X for any residue).
-- **Quality trimming**: modified Mott and sliding-window trim ranges.
+  `findPeptideMotif` over protein (X for any residue). Composition: whether letters
+  are DNA, RNA or protein (`detectSequenceType`), and `gcContent`.
+- **Stop codons**: `hasStopCodon` in one, three or six frames, by any NCBI code.
+- **Quality**: modified Mott and sliding-window trim ranges, and `summarizeQuality`
+  (mean, median, Q20/Q30 bases, the longest Q20 run).
 - **Alignment utilities**: coordinate conversion, gap-column cleanup, pairwise
   alignment combination, and gap-filled transforms.
 - **Chromatogram utilities**: reverse-complement traces and inject alignment
@@ -103,12 +106,24 @@ homopolymer/repeat tracts:
 ## Sequence and quality helpers
 
 ```ts
-import { mottTrim, reverseComplement, slidingWindowTrim } from '@fishka/seqalgo';
+import {
+  detectSequenceType,
+  gcContent,
+  hasStopCodon,
+  mottTrim,
+  reverseComplement,
+  slidingWindowTrim,
+  summarizeQuality,
+} from '@fishka/seqalgo';
 
 reverseComplement('ACGTRY'); // "RYACGT"
+detectSequenceType('MKLVINGK'); // "protein"
+gcContent('GGCA'); // 0.75
+hasStopCodon('GTAAG', { frames: 3 }); // true
 
 mottTrim([8, 12, 30, 31, 29, 10], { cutoff: 20 }); // { start, end }
 slidingWindowTrim([8, 12, 30, 31, 29, 10], { threshold: 20, windowSize: 3 });
+summarizeQuality([10, 20, 30, 40]); // { count: 4, mean: 25, median: 25, q20: 3, q30: 2, longestQ20Run: 3 }
 ```
 
 ## Alignment and chromatogram helpers
