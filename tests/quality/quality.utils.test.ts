@@ -1,4 +1,4 @@
-import { mottTrim, phredToErrorProbability, slidingWindowTrim, summarizeQuality } from '../../src/quality';
+import { meanReadQuality, mottTrim, phredToErrorProbability, slidingWindowTrim, summarizeQuality } from '../../src/quality';
 
 /** A run of `n` bases all at quality `q`. */
 function run(q: number, n: number): number[] {
@@ -115,6 +115,20 @@ describe('slidingWindowTrim', () => {
     const copy = [...qualities];
     slidingWindowTrim(qualities, { windowSize: 4 });
     expect(qualities).toEqual(copy);
+  });
+});
+
+describe('meanReadQuality', () => {
+  it('is the score of the mean error probability', () => {
+    expect(meanReadQuality([10, 10, 10])).toBeCloseTo(10, 12);
+    expect(meanReadQuality([10, 20])).toBeCloseTo(-10 * Math.log10((0.1 + 0.01) / 2), 12);
+    expect(meanReadQuality([30, 2])).toBeCloseTo(5.003, 3);
+    expect(meanReadQuality(new Uint8Array([0, 0]))).toBeCloseTo(0, 12);
+    expect(meanReadQuality([12.5])).toBeCloseTo(12.5, 12);
+  });
+
+  it('is null without qualities', () => {
+    expect(meanReadQuality([])).toBeNull();
   });
 });
 

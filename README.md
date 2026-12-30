@@ -17,7 +17,8 @@ Current API:
   are DNA, RNA or protein (`detectSequenceType`), and `gcContent`.
 - **Stop codons**: `hasStopCodon` in one, three or six frames, by any NCBI code.
 - **Quality**: modified Mott and sliding-window trim ranges, and `summarizeQuality`
-  (mean, median, Q20/Q30 bases, the longest Q20 run).
+  (mean, median, Q20/Q30 bases, the longest Q20 run), and `meanReadQuality`, the mean by error probabilities reads are
+  filtered by.
 - **Alignment utilities**: coordinate conversion, gap-column cleanup, pairwise
   alignment combination, and gap-filled transforms.
 - **Chromatogram utilities**: reverse-complement traces and inject alignment

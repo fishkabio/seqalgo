@@ -122,9 +122,26 @@ export function slidingWindowTrim(qualities: number[], options?: SlidingWindowTr
   return { start, end };
 }
 
+/** The error probabilities of the scores a file can hold, by the score. */
+const ERROR_PROBABILITIES = Array.from({ length: 94 }, (_, quality) => phredToErrorProbability(quality));
+
+/**
+ * The quality of a read as a whole: the Phred score of its mean error probability, by which reads are filtered
+ * (NanoFilt, chopper). A few bad bases weigh more in it than in the mean of the scores, see {@link summarizeQuality}:
+ * half at Q30 and half at Q2 make Q5, not Q16. Null when there are no qualities.
+ */
+export function meanReadQuality(qualities: ArrayLike<number>): number | null {
+  if (qualities.length === 0) return null;
+  let errors = 0;
+  for (let i = 0; i < qualities.length; i++) {
+    errors += ERROR_PROBABILITIES[qualities[i]] ?? phredToErrorProbability(qualities[i]);
+  }
+  return -10 * Math.log10(errors / qualities.length);
+}
+
 /**
  * Sums up the Phred qualities of a read; null when there are none. The mean is that of the scores, as chromatogram
- * viewers show it, and not of the error probabilities behind them, which would be lower.
+ * viewers show it, and not of the error probabilities behind them, which would be lower: that is {@link meanReadQuality}.
  */
 export function summarizeQuality(qualities: ArrayLike<number>): QualitySummary | null {
   const count = qualities.length;
