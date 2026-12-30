@@ -2,6 +2,7 @@ export * from './aligner';
 export * from './bayesian-consensus';
 export * from './cigar-placement';
 export * from './consensus';
+export * from './differences';
 export { alignReadsToReference, createNeedleAligner } from './needle-aligner';
 export * from './pileup';
 export * from './placement';

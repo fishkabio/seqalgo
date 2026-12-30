@@ -34,17 +34,22 @@ export const NUCLEOTIDES_TO_IUPAC: Record<string, string> = ((): Record<string, 
  * Tells whether two nucleotide characters are IUPAC-compatible — i.e. the base sets they stand for
  * intersect, which is the honest test for "the same base" once ambiguity codes are in play (`R` vs
  * `A` is a match, `R` vs `C` is not). A gap never matches anything, not even another gap, and a
- * character outside the IUPAC alphabet only matches itself.
+ * character outside the IUPAC alphabet only matches itself. `U` is read as `T`.
  */
 export function iupacMatches(a: string, b: string): boolean {
   if (a === '-' || b === '-') return false;
-  const upperA = a.toUpperCase();
-  const upperB = b.toUpperCase();
+  const upperA = asDna(a);
+  const upperB = asDna(b);
   if (upperA === upperB) return true;
   const setA = IUPAC_NUCLEOTIDES_LIST[upperA];
   const setB = IUPAC_NUCLEOTIDES_LIST[upperB];
   if (!setA || !setB) return false;
   return setA.some(base => setB.includes(base));
+}
+
+function asDna(base: string): string {
+  const upper = base.toUpperCase();
+  return upper === 'U' ? 'T' : upper;
 }
 
 /**

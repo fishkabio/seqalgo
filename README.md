@@ -29,6 +29,9 @@ Current API:
   positions and CIGARs into the same column block, reconciling insertions across
   reads. A read's row is kept on its own stretch (`start`, `gapped`), so it costs
   its own length and not the reference's; `fullRow` writes it as wide as the block.
+- **Differences**: `readDifferences` lists how one read differs from the reference,
+  bases lost or gained together as one; `countDifferences` does it for a whole
+  block, with the reads that show each difference and the depth, by strand.
 - **Consensus**: two callers over the same block. `buildConsensus` is the
   frequency vote a deep pileup wants; `buildBayesianConsensus` weighs every read
   by its own phred score with the reference as a prior, so one clean read
